@@ -3,7 +3,8 @@ import {
   catName, limitFor, budgetFor, signed, sum, byCategory, status, shiftMonth, dateInMonth,
   daysLeft, materialize, insights, csvFor, exportEnvelope, parseBackup, mergeStates,
   monthlyToWeekly, weekStartFor, weekRange, periodKeyFor, shiftPeriod, expensesForPeriod,
-  periodLabel, defaultDateForPeriod, isWeekStart
+  periodLabel, defaultDateForPeriod, isWeekStart, payFor, periodBudget, allocatedFor,
+  allocationFor, unallocatedFor, decideRemainder, remainderDecision
 } from './core.js';
 
 const $ = s => document.querySelector(s);
@@ -155,47 +156,73 @@ function render() {
 
 function budgetHTML(ex) {
   const spent = sum(ex);
-  const budget = budgetFor(state, view, period, state.weekStart);
+  const budget = periodBudget(state, view, period, state.weekStart);
+  const allocated = allocatedFor(state, view, period);
+  const unallocated = unallocatedFor(state, ex, view, period, state.weekStart);
+  const decision = remainderDecision(state, view, period);
   const previous = shiftPeriod(view, -1, period, state.weekStart);
   const prevEx = expensesForPeriod(state.expenses, previous, period, state.weekStart);
-  let base = budget;
-  let carry = 0;
-  if (state.rollover) {
-    carry = Math.max(0, round2(budgetFor(state, previous, period, state.weekStart) - sum(prevEx)));
-    base = round2(budget + carry);
-  }
-  const left = round2(base - spent);
+  const left = round2(budget - spent);
   const by = byCategory(ex);
   const ins = insights(ex, prevEx, by);
   const dl = daysLeft(view, new Date(), period, state.weekStart);
-  let hero;
-  if (base > 0) {
-    const pct = Math.max(0, Math.min((spent / base) * 100, 100));
-    const hint = dl > 0 && left > 0 ? `<p class="sub">${fmt(left / dl)} a day for ${dl} more day${dl > 1 ? 's' : ''}</p>` : '';
-    const extra = [];
-    if (ins.delta !== null) extra.push(`<p class="sub">${ins.delta >= 0 ? 'Up' : 'Down'} ${pctFmt(Math.abs(ins.delta))}% vs last ${period}</p>`);
-    if (ins.top) extra.push(`<p class="sub">Biggest: ${esc(catName(state, ins.top[0]))} ${fmt(ins.top[1])}</p>`);
-    hero = `<section class="hero">
-      <p class="lbl">${left >= 0 ? `Left this ${period}` : 'Over budget by'}</p>
-      <p class="num ${left < 0 ? 'over' : ''}">${fmt(Math.abs(left))}</p>
-      <div class="bar"><i class="${status(spent, base)}" style="width:${pct}%"></i></div>
-      <p class="sub">${fmt(spent)} spent of ${fmt(base)}</p>${hint}${extra.join('')}</section>`;
-  } else {
-    hero = `<section class="hero"><p class="lbl">Spent this ${period}</p><p class="num">${fmt(spent)}</p>
-      <p class="sub">Set ${period === 'week' ? 'weekly' : 'monthly'} limits in settings to see what is left.</p></section>`;
-  }
+  const pct = budget > 0 ? Math.max(0, Math.min((spent / budget) * 100, 100)) : 0;
+  const hint = dl > 0 && left > 0 ? `<p class="sub">${fmt(left / dl)} a day for ${dl} more day${dl > 1 ? 's' : ''}</p>` : '';
+  const extra = [];
+  if (ins.delta !== null) extra.push(`<p class="sub">${ins.delta >= 0 ? 'Up' : 'Down'} ${pctFmt(Math.abs(ins.delta))}% vs last ${period}</p>`);
+  if (ins.top) extra.push(`<p class="sub">Biggest: ${esc(catName(state, ins.top[0]))} ${fmt(ins.top[1])}</p>`);
+  const hero = `<section class="hero">
+    <p class="lbl">Pay for this ${period}</p>
+    <p class="num">${fmt(budget)}</p>
+    <div class="bar"><i class="${status(spent, budget)}" style="width:${pct}%"></i></div>
+    <p class="sub">${fmt(spent)} spent · ${fmt(allocated)} allocated · ${fmt(Math.max(0, left))} left</p>
+    ${hint}${extra.join('')}</section>`;
+  const unallocWidth = budget > 0 ? Math.min(100, (unallocated / budget) * 100) : 0;
+  const choice = decision
+    ? `<p class="note">${decision.action === 'invest' ? 'Invested into savings' : 'Rolled over'}: <b>${fmt(decision.amount)}</b></p>`
+    : unallocated > 0
+      ? `<div class="choice"><span>Where should the remainder go?</span>
+          <button type="button" data-act="invest" ${state.rollover ? '' : 'class="recommended"'}>Invest in savings</button>
+          <button type="button" data-act="rollover" ${state.rollover ? 'class="recommended"' : ''}>Roll over</button></div>`
+      : '';
+  const unallocCard = `<section class="card unalloc">
+    <div class="card-top"><span>Unallocated</span><b>${fmt(unallocated)}</b></div>
+    <div class="bar"><i style="width:${unallocWidth}%"></i></div>
+    <div class="actions compact">
+      <button type="button" class="ghost" data-act="pay">Set pay</button>
+      <button type="button" class="ghost" data-act="allocate">Allocate</button>
+    </div>${choice}</section>`;
   const rows = state.categories.map(c => {
-    const s = round2(by[c.id] || 0), lim = limitFor(state, c.id, view, period, state.weekStart), st = status(s, lim);
+    const s = round2(by[c.id] || 0), lim = allocationFor(state, c.id, view, period), st = status(s, lim);
     const right = lim > 0 ? (s > lim ? `<span class="left over">${fmt(s - lim)} over</span>` : `<span class="left">${fmt(lim - s)} left</span>`) : `<span class="left">${fmt(s)}</span>`;
     return `<div class="row"><button class="row-main" data-cat="${esc(c.id)}"><div class="top"><span class="name">${esc(c.name)}</span>${right}</div>
-      ${lim > 0 ? `<div class="bar"><i class="${st}" style="width:${Math.max(0, Math.min((s / lim) * 100, 100))}%"></i></div><p class="meta">${fmt(s)} of ${fmt(lim)}</p>` : ''}</button>
+      ${lim > 0 ? `<div class="bar"><i class="${st}" style="width:${Math.max(0, Math.min((s / lim) * 100, 100))}%"></i></div><p class="meta">${fmt(s)} of ${fmt(lim)} allocated</p>` : ''}</button>
       <button class="row-add" data-addcat="${esc(c.id)}" aria-label="Add ${esc(c.name)} expense">+</button></div>`;
   }).join('');
   const orphan = ex.filter(e => !state.categories.some(c => c.id === e.cat));
   const orph = orphan.length ? `<div class="row"><button class="row-main" data-cat="__none__"><div class="top"><span class="name">Uncategorised</span><span class="left">${fmt(sum(orphan))}</span></div></button>
     <button class="row-add" data-addcat="" aria-label="Add uncategorised expense">+</button></div>` : '';
   const none = state.categories.length ? '' : '<p class="empty">No categories yet. Open settings to add some.</p>';
-  return hero + rows + orph + none;
+  return hero + unallocCard + pieHTML(ex, by) + rows + orph + none;
+}
+
+const CHART_COLORS = ['#0E7A5F', '#C8641A', '#4F6BED', '#B33FA0', '#E0B100', '#2A9D8F', '#7B4BC7', '#8D6E63'];
+function pieHTML(ex, by) {
+  const entries = Object.entries(by).filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]);
+  const total = round2(entries.reduce((t, [, value]) => t + value, 0));
+  if (!entries.length) return `<section class="chart"><h3>Spending mix</h3><p class="empty sm">No spending to chart this ${period}.</p></section>`;
+  let cursor = 0;
+  const stops = entries.map(([id, value], i) => {
+    const from = cursor;
+    cursor += (value / total) * 100;
+    const to = i === entries.length - 1 ? 100 : cursor;
+    return `${CHART_COLORS[i % CHART_COLORS.length]} ${from.toFixed(2)}% ${to.toFixed(2)}%`;
+  });
+  const legend = entries.map(([id, value], i) => `<li><i class="dot" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></i>
+    <span>${esc(catName(state, id))}</span><b>${fmt(value)}</b><small>${pctFmt((value / total) * 100)}%</small></li>`).join('');
+  return `<section class="chart"><div class="chart-head"><h3>Spending mix</h3><span>${fmt(total)}</span></div>
+    <div class="pie" role="img" aria-label="Spending by category" style="background:conic-gradient(${stops.join(',')})"></div>
+    <ul class="legend">${legend}</ul></section>`;
 }
 
 function listHTML(ex, isCategory) {
@@ -324,6 +351,103 @@ function openPeriodPicker() {
   dlg.showModal();
 }
 
+function openPay() {
+  const label = period === 'week' ? 'week' : 'month';
+  const current = payFor(state, view, period, state.weekStart);
+  dlg.innerHTML = `<form id="p" autocomplete="off">
+    <h2 id="dlg-title">Pay for this ${label}</h2>
+    <p class="note">Enter exactly what you were paid. Defaults fill ${label}s you haven't logged yet.</p>
+    <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Pay amount" inputmode="decimal" placeholder="0" value="${current ? esc(String(current)) : ''}"></label>
+    <p class="err" id="err" role="alert"></p>
+    <label class="field"><span>Also use this as the default for future ${label}s</span><input name="asDefault" type="checkbox"></label>
+    <div class="actions">
+      <button type="button" class="ghost" id="clearpay">Clear this ${label}</button>
+      <button type="button" class="ghost" id="cancel">Cancel</button>
+      <button class="primary">Save pay</button>
+    </div></form>`;
+  const form = $('#p');
+  const err = $('#err');
+  $('#cancel').onclick = closeDlg;
+  $('#clearpay').onclick = () => {
+    if (!confirm(`Clear the recorded pay for this ${label} and use the default?`)) return;
+    const income = clone(state.income);
+    delete income[period][view];
+    if (commit({ ...state, income }, 'Pay cleared')) closeDlg();
+  };
+  form.onsubmit = ev => {
+    ev.preventDefault();
+    err.textContent = '';
+    const d = new FormData(form);
+    const amount = parseLimit(d.get('amt'));
+    if (amount === null) { err.textContent = 'Enter 0 or a positive amount with at most 2 decimals.'; form.elements.amt.focus(); return; }
+    const income = clone(state.income);
+    if (d.get('asDefault')) {
+      income[period === 'week' ? 'weeklyDefault' : 'monthlyDefault'] = amount;
+      delete income[period][view];
+    } else {
+      income[period][view] = amount;
+    }
+    if (commit({ ...state, income }, d.get('asDefault') ? 'Default pay saved' : 'Pay saved')) closeDlg();
+  };
+  dlg.showModal();
+  form.elements.amt.focus();
+}
+
+function openAllocate() {
+  const key = view;
+  const budget = periodBudget(state, key, period, state.weekStart);
+  let cats = state.categories.map(c => ({ id: c.id, name: c.name, amount: allocationFor(state, c.id, key, period) }));
+  const draw = () => {
+    dlg.innerHTML = `<form id="a" autocomplete="off">
+      <h2 id="dlg-title">Allocate this ${period}</h2>
+      <p class="note">Budget: <b>${fmt(budget)}</b>. Unallocated: <b id="alloc-left"></b></p>
+      <p class="err" id="err" role="alert"></p>
+      <div>${cats.map(c => `<div class="crow" data-id="${esc(c.id)}">
+        <span>${esc(c.name)}</span>
+        <input class="a" aria-label="Allocate to ${esc(c.name)}" inputmode="decimal" placeholder="0" value="${esc(String(c.amount))}">
+      </div>`).join('')}</div>
+      <div class="actions">
+        <button type="button" class="ghost" id="use-limits">Use my limits as targets</button>
+        <button type="button" class="ghost" id="clearalloc">Clear</button>
+        <button type="button" class="ghost" id="cancel">Cancel</button>
+        <button class="primary">Save</button>
+      </div></form>`;
+    const form = $('#a');
+    const rows = () => [...dlg.querySelectorAll('.crow')].map(r => ({ id: r.dataset.id, input: r.querySelector('.a') }));
+    const refresh = () => {
+      const used = rows().reduce((total, r) => total + num(parseLimit(r.input.value)), 0);
+      $('#alloc-left').textContent = fmt(Math.max(0, round2(budget - used)));
+    };
+    rows().forEach(r => r.input.addEventListener('input', refresh));
+    refresh();
+    $('#cancel').onclick = closeDlg;
+    $('#use-limits').onclick = () => {
+      cats = state.categories.map(c => ({ id: c.id, name: c.name, amount: limitFor(state, c.id, key, period, state.weekStart) }));
+      draw();
+    };
+    $('#clearalloc').onclick = () => {
+      cats = state.categories.map(c => ({ id: c.id, name: c.name, amount: 0 }));
+      draw();
+    };
+    form.onsubmit = ev => {
+      ev.preventDefault();
+      const nextCats = [];
+      for (const r of rows()) {
+        const amount = parseLimit(r.input.value);
+        if (amount === null) { $('#err').textContent = 'Use 0 or positive amounts with at most 2 decimals.'; return; }
+        nextCats.push({ id: r.dataset.id, amount });
+      }
+      const row = Object.fromEntries(nextCats.map(c => [c.id, c.amount]));
+      const allocations = clone(state.allocations);
+      if (Object.values(row).some(v => v > 0)) allocations[period][key] = row;
+      else delete allocations[period][key];
+      if (commit({ ...state, allocations }, 'Allocations saved')) closeDlg();
+    };
+  };
+  draw();
+  dlg.showModal();
+}
+
 function scopeOptions(selectedPeriod = period, weekStart = state.weekStart) {
   if (selectedPeriod === 'week') {
     const weeks = new Set([weekStartFor(todayStr(), weekStart)]);
@@ -342,6 +466,7 @@ function openSettings() {
   const draft = {
     currency: state.currency, rollover: state.rollover,
     period: state.period, weekStart: state.weekStart,
+    weeklyDefault: state.income.weeklyDefault, monthlyDefault: state.income.monthlyDefault,
     weeklyLimits: { ...state.weeklyLimits }, weekOverrides: clone(state.weekOverrides),
     cats: state.categories.map(c => ({ ...c, limit: limitFor(state, c.id, view, period, state.weekStart) }))
   };
@@ -352,6 +477,8 @@ function openSettings() {
       draft.rollover = form.elements.rollover.checked;
       draft.period = form.elements.period.value;
       draft.weekStart = Number(form.elements.weekStart.value);
+      draft.weeklyDefault = form.elements.weeklyDefault.value;
+      draft.monthlyDefault = form.elements.monthlyDefault.value;
     }
     const rows = [...dlg.querySelectorAll('.crow')];
     if (rows.length) draft.cats = rows.map(r => ({ id: r.dataset.id, name: r.querySelector('.n').value, limit: r.querySelector('.l').value }));
@@ -370,6 +497,10 @@ function openSettings() {
       <label class="field">Currency symbol<input name="cur" maxlength="4" value="${esc(draft.currency)}"></label>
       <label class="field"><span>Default view</span><select name="period" id="period-set"><option value="month" ${draft.period === 'month' ? 'selected' : ''}>Monthly</option><option value="week" ${draft.period === 'week' ? 'selected' : ''}>Weekly</option></select></label>
       <label class="field"><span>Week starts on</span><select name="weekStart" id="weekstart">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((name, i) => `<option value="${i}" ${draft.weekStart === i ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+      <h3>Pay defaults</h3>
+      <label class="field">Weekly pay default<input name="weeklyDefault" inputmode="decimal" placeholder="0" value="${esc(String(draft.weeklyDefault))}"></label>
+      <label class="field">Monthly pay default<input name="monthlyDefault" inputmode="decimal" placeholder="0" value="${esc(String(draft.monthlyDefault))}"></label>
+      <p class="note">Exact pay for a ${draft.period} can be set from the “Set pay” button on the budget screen. A monthly default is used only when no weekly pay/default exists.</p>
       <label class="field"><span>${draft.period === 'week' ? 'Weekly limits for' : 'Monthly limits for'}</span><select name="scope" id="scope">${scopeOptions(draft.period, draft.weekStart)}</select></label>
       <h3>${draft.period === 'week' ? 'Weekly limits' : 'Monthly limits'}</h3>
       <div>${draft.cats.map(c => `<div class="crow" data-id="${esc(c.id)}">
@@ -378,7 +509,7 @@ function openSettings() {
         <button type="button" class="x" aria-label="Remove ${esc(c.name)}">&times;</button></div>`).join('')}</div>
       <button type="button" class="ghost" id="addcat">Add category</button>
       ${draft.period === 'week' ? '<button type="button" class="ghost" id="reset-weekly">Derive weekly limits from monthly ÷ 4.33</button>' : ''}
-      <label class="field"><span>Roll unused budget into next ${draft.period}</span><input name="rollover" type="checkbox" ${draft.rollover ? 'checked' : ''}></label>
+      <label class="field"><span>Default: roll unused budget into next ${draft.period} (you can still choose Invest in each period)</span><input name="rollover" type="checkbox" ${draft.rollover ? 'checked' : ''}></label>
       <h3>Recurring</h3>
       ${state.recurring.length ? state.recurring.map(r => `<div class="listrow"><span>${esc(catName(state, r.cat))} · ${fmt(r.amt)} · day ${r.day}</span><button type="button" data-delrec="${esc(r.id)}" aria-label="Remove recurring entry">&times;</button></div>`).join('') : '<p class="note">Tick “Repeat every month” when adding an expense.</p>'}
       <h3>Data</h3>
@@ -444,6 +575,11 @@ function openSettings() {
       ev.preventDefault(); sync();
       $('#serr').textContent = '';
       const currency = String(draft.currency || '').trim().slice(0, 4) || '₦';
+      const weeklyDefault = parseLimit(draft.weeklyDefault);
+      const monthlyDefault = parseLimit(draft.monthlyDefault);
+      if (weeklyDefault === null || monthlyDefault === null) {
+        $('#serr').textContent = 'Pay defaults must be 0 or positive numbers with at most 2 decimals.'; return;
+      }
       const cats = [];
       for (const c of draft.cats) {
         const name = String(c.name || '').trim().slice(0, 24);
@@ -456,6 +592,7 @@ function openSettings() {
       const next = {
         ...state, currency, categories: cats, rollover: !!draft.rollover,
         period: draft.period, weekStart: draft.weekStart,
+        income: { ...state.income, weeklyDefault, monthlyDefault },
         monthLimits: { ...state.monthLimits },
         weeklyLimits: Object.fromEntries(Object.entries(draft.weeklyLimits).filter(([id]) => ids.has(id))),
         weekOverrides: clone(draft.weekOverrides)
@@ -525,6 +662,18 @@ $('#file').onchange = async ev => {
 };
 
 $('#app').addEventListener('click', e => {
+  const action = e.target.closest('[data-act]');
+  if (action) {
+    const name = action.dataset.act;
+    if (name === 'pay') openPay();
+    if (name === 'allocate') openAllocate();
+    if (name === 'invest' || name === 'rollover') {
+      const ex = expensesForPeriod(state.expenses, view, period, state.weekStart);
+      const next = decideRemainder(state, view, period, name, ex, state.weekStart);
+      commit(next, name === 'invest' ? 'Remainder invested' : 'Remainder rolled over');
+    }
+    return;
+  }
   if (e.target.closest('#back')) { tab = 'budget'; activeCat = null; render(); return; }
   if (e.target.closest('#more')) { historyLimit += 30; render(); return; }
   const add = e.target.closest('[data-addcat]');

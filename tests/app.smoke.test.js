@@ -32,9 +32,12 @@ globalThis.window = { addEventListener() {} };
 Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
 globalThis.location = { protocol: 'https:', search: '' };
 const saved = JSON.stringify({
-  v: 3, period: 'week', weekStart: 0, currency: '₦',
+  v: 4, period: 'week', weekStart: 0, currency: '₦',
   categories: [{ id: 'food', name: 'Food', limit: 100 }],
   weeklyLimits: { food: 25 },
+  income: { weeklyDefault: 100, monthlyDefault: 0, weekly: {}, monthly: {} },
+  allocations: { week: {}, month: {} },
+  remainders: {},
   expenses: [{ id: 'e', cat: 'food', amt: 5, date: '2026-11-29' }],
   recurring: [], monthLimits: {}, weekOverrides: {}, recurringSkips: {},
   rollover: false, meta: { lastExport: '2026-11-01', countAtExport: 1 }
@@ -44,7 +47,9 @@ globalThis.localStorage = { getItem: () => saved, setItem() {} };
 test('app starts in the saved weekly view and renders weekly budget copy', async () => {
   await import('../app.js');
   assert.match(node('#month').textContent, /–/);
-  assert.match(node('#app').innerHTML, /this week|spent of/);
+  assert.match(node('#app').innerHTML, /Pay for this week/);
+  assert.match(node('#app').innerHTML, /Unallocated/);
+  assert.match(node('#app').innerHTML, /Spending mix/);
   assert.match(node('#app').innerHTML, /Food/);
   assert.equal(periods.find(p => p.dataset.period === 'week').getAttribute('aria-pressed'), 'true');
 });

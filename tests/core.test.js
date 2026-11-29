@@ -217,6 +217,19 @@ test('remainder can be invested or rolled into the next period', () => {
   assert.equal(remainderDecision(rolled, '2026-12-06', 'week'), null);
 });
 
+test('rollover preference carries unallocated money unless invest was chosen', () => {
+  const base = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    income: { weeklyDefault: 100 },
+    rollover: true
+  });
+  assert.equal(carryIn(base, '2026-12-06', 'week', 0), 100);
+  assert.equal(periodBudget(base, '2026-12-06', 'week', 0), 200);
+  const invested = decideRemainder(base, '2026-11-29', 'week', 'invest', []);
+  assert.equal(carryIn(invested, '2026-12-06', 'week', 0), 0);
+  assert.equal(periodBudget(invested, '2026-12-06', 'week', 0), 100);
+});
+
 test('normalize sanitizes income, allocations and remainder decisions', () => {
   const s = normalize({
     categories: [{ id: 'a', name: 'A', limit: 100 }],

@@ -326,7 +326,12 @@ export function payFor(state, key, period = 'month', weekStart = 0) {
 export function carryIn(state, key, period = 'month', weekStart = 0) {
   const previous = shiftPeriod(key, -1, period, weekStart);
   const decision = state.remainders?.[periodTag(period, previous)];
-  return decision?.action === 'rollover' ? round2(num(decision.amount)) : 0;
+  if (decision?.action === 'rollover') return round2(num(decision.amount));
+  if (decision?.action === 'invest') return 0;
+  // No explicit choice yet: honour the existing rollover preference for one period.
+  if (!state.rollover) return 0;
+  const previousExpenses = expensesForPeriod(state.expenses, previous, period, weekStart);
+  return unallocatedFor(state, previousExpenses, previous, period, weekStart, false);
 }
 export const periodBudget = (state, key, period = 'month', weekStart = 0) =>
   round2(payFor(state, key, period, weekStart) + carryIn(state, key, period, weekStart));
@@ -338,14 +343,14 @@ export function allocationFor(state, catId, key, period = 'month') {
 export const allocatedFor = (state, key, period = 'month', categories = state.categories) =>
   round2(categories.reduce((total, c) => total + allocationFor(state, c.id, key, period), 0));
 
-export function unallocatedFor(state, expenses, key, period = 'month', weekStart = 0) {
+export function unallocatedFor(state, expenses, key, period = 'month', weekStart = 0, includeCarry = true) {
   const row = state.allocations?.[period]?.[key] || {};
   const spentWithoutAllocation = round2((expenses || []).reduce((total, e) => {
     const cat = e?.cat || '';
     return has(row, cat) && num(row[cat]) > 0 ? total : total + signed(e);
   }, 0));
-  return round2(Math.max(0, periodBudget(state, key, period, weekStart) -
-    allocatedFor(state, key, period) - spentWithoutAllocation));
+  const budget = includeCarry ? periodBudget(state, key, period, weekStart) : payFor(state, key, period, weekStart);
+  return round2(Math.max(0, budget - allocatedFor(state, key, period) - spentWithoutAllocation));
 }
 export function decideRemainder(state, key, period, action, expenses = state.expenses, weekStart = 0) {
   if (action !== 'invest' && action !== 'rollover') return state;
