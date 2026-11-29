@@ -5,12 +5,14 @@ import {
   signed, status, limitFor, budgetFor, shiftMonth, dateInMonth, materialize,
   insights, csvFor, exportEnvelope, parseBackup, mergeStates,
   weekStartFor, weekRange, shiftPeriod, expensesForPeriod, periodRange, daysLeft,
-  defaultDateForPeriod, isWeekStart, monthlyToWeekly
+  defaultDateForPeriod, isWeekStart, monthlyToWeekly, weeksInMonth, payFor, carryIn,
+  periodBudget, allocatedFor, allocationFor, unallocatedFor, decideRemainder,
+  remainderDecision, periodTag
 } from '../core.js';
 
-test('defaults are v3 with monthly and weekly settings', () => {
+test('defaults are v4 with pay, allocations and remainder tracking', () => {
   const d = defaults();
-  assert.equal(d.v, 3);
+  assert.equal(d.v, 4);
   assert.equal(d.categories.length, 5);
   assert.deepEqual(d.expenses, []);
   assert.deepEqual(d.recurring, []);
@@ -19,6 +21,9 @@ test('defaults are v3 with monthly and weekly settings', () => {
   assert.equal(d.weekStart, 0);
   assert.equal(d.weeklyLimits.food, monthlyToWeekly(40000));
   assert.deepEqual(d.weekOverrides, {});
+  assert.deepEqual(d.income, { weeklyDefault: 0, monthlyDefault: 0, weekly: {}, monthly: {} });
+  assert.deepEqual(d.allocations, { week: {}, month: {} });
+  assert.deepEqual(d.remainders, {});
 });
 
 test('normalize rejects corrupt records instead of crashing later', () => {
@@ -160,11 +165,76 @@ test('v2 data migrates to derived weekly limits and validates week overrides', (
     categories: [{ id: 'a', name: 'A', limit: 100 }],
     weekOverrides: { '2026-11-25': { a: 10 }, '2026-11-29': { a: 20 } }
   });
-  assert.equal(s.v, 3);
+  assert.equal(s.v, 4);
   assert.equal(s.weeklyLimits.a, monthlyToWeekly(100));
   assert.deepEqual(s.weekOverrides, { '2026-11-29': { a: 20 } });
   assert.equal(defaultDateForPeriod('2026-11-29', 'week', 0, new Date(2026, 10, 29)), '2026-11-29');
   assert.equal(defaultDateForPeriod('2026-11-22', 'week', 0, new Date(2026, 10, 29)), '2026-11-22');
+});
+
+test('pay defaults and exact weekly entries build an accurate monthly budget', () => {
+  const s = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    income: { weeklyDefault: 100, weekly: { '2026-11-29': 180 } }
+  });
+  assert.deepEqual(weeksInMonth('2026-11', 0), ['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22', '2026-11-29']);
+  assert.equal(payFor(s, '2026-11-22', 'week', 0), 100);
+  assert.equal(payFor(s, '2026-11-29', 'week', 0), 180);
+  assert.equal(payFor(s, '2026-11', 'month', 0), 580);
+  const override = { ...s, income: { ...s.income, monthly: { '2026-11': 500 } } };
+  assert.equal(payFor(override, '2026-11', 'month', 0), 500);
+});
+
+test('unallocated money excludes spending covered by an allocation', () => {
+  const s = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    income: { weeklyDefault: 100 },
+    allocations: { week: { '2026-11-29': { a: 40 } } }
+  });
+  const ex = [
+    { cat: 'a', amt: 25, date: '2026-11-29' },
+    { cat: '', amt: 10, date: '2026-11-30' }
+  ];
+  assert.equal(periodBudget(s, '2026-11-29', 'week', 0), 100);
+  assert.equal(allocationFor(s, 'a', '2026-11-29', 'week'), 40);
+  assert.equal(allocatedFor(s, '2026-11-29', 'week'), 40);
+  assert.equal(unallocatedFor(s, ex, '2026-11-29', 'week', 0), 50);
+});
+
+test('remainder can be invested or rolled into the next period', () => {
+  const base = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    income: { weeklyDefault: 100 }
+  });
+  const invested = decideRemainder(base, '2026-11-29', 'week', 'invest', []);
+  assert.equal(remainderDecision(invested, '2026-11-29', 'week').amount, 100);
+  assert.equal(carryIn(invested, '2026-12-06', 'week', 0), 0);
+
+  const rolled = decideRemainder(base, '2026-11-29', 'week', 'rollover', []);
+  assert.equal(remainderDecision(rolled, '2026-11-29', 'week').action, 'rollover');
+  assert.equal(carryIn(rolled, '2026-12-06', 'week', 0), 100);
+  assert.equal(periodBudget(rolled, '2026-12-06', 'week', 0), 200);
+  assert.equal(remainderDecision(rolled, '2026-12-06', 'week'), null);
+});
+
+test('normalize sanitizes income, allocations and remainder decisions', () => {
+  const s = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    income: { weeklyDefault: 50, weekly: { 'bad': 10, '2026-11-29': 80 }, monthly: { '2026-11-01': 10, '2026-11': 300 } },
+    allocations: {
+      week: { 'bad': { a: 10 }, '2026-11-29': { a: 20, nope: 5 } },
+      month: { '2026-11': { a: 30 } }
+    },
+    remainders: {
+      'week:2026-11-29': { action: 'invest', amount: 12 },
+      'week:2026-11-25': { action: 'invest', amount: 99 },
+      'month:2026-11': { action: 'save', amount: 20 }
+    }
+  });
+  assert.deepEqual(s.income.weekly, { '2026-11-29': 80 });
+  assert.deepEqual(s.income.monthly, { '2026-11': 300 });
+  assert.deepEqual(s.allocations.week, { '2026-11-29': { a: 20 } });
+  assert.deepEqual(s.remainders, { [periodTag('week', '2026-11-29')]: { action: 'invest', amount: 12, at: null } });
 });
 
 test('materialize fills months once and honours skips', () => {
@@ -199,7 +269,7 @@ test('backup envelope round-trips and legacy imports still work', () => {
   const s = normalize({ categories: [{ id: 'a', name: 'A', limit: 1 }], expenses: [{ id: 'e', cat: 'a', amt: 2, date: '2026-11-01' }] });
   const parsed = parseBackup(JSON.stringify(exportEnvelope(s)));
   assert.equal(parsed.state.expenses.length, 1);
-  assert.equal(parsed.schemaVersion, 3);
+  assert.equal(parsed.schemaVersion, 4);
   const legacy = parseBackup(JSON.stringify({ categories: [], expenses: [{ id: 'e', amt: 1, date: '2026-11-01' }] }));
   assert.equal(legacy.state.expenses.length, 1);
   assert.throws(() => parseBackup('{"app":"other","categories":[],"expenses":[]}'));
@@ -238,4 +308,31 @@ test('merge adds weekly limits and week overrides without clobbering current val
   assert.equal(merged.weeklyLimits.b, 11.55);
   assert.equal(merged.weekOverrides['2026-11-29'].a, 30);
   assert.equal(merged.weekOverrides['2026-12-06'].b, 12);
+});
+
+test('merge adds pay entries, allocations and remainder decisions without clobbering', () => {
+  const current = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    income: { weeklyDefault: 50, weekly: { '2026-11-29': 90 } },
+    allocations: { week: { '2026-11-29': { a: 40 } } },
+    remainders: { 'week:2026-11-22': { action: 'invest', amount: 30 } }
+  });
+  const incoming = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    income: { weeklyDefault: 999, weekly: { '2026-11-29': 999, '2026-12-06': 120 }, monthly: { '2026-11': 400 } },
+    allocations: { week: { '2026-11-29': { a: 999 }, '2026-12-06': { a: 60 } } },
+    remainders: {
+      'week:2026-11-22': { action: 'rollover', amount: 999 },
+      'week:2026-11-29': { action: 'invest', amount: 20 }
+    }
+  });
+  const merged = mergeStates(current, incoming).state;
+  assert.equal(merged.income.weeklyDefault, 50);
+  assert.equal(merged.income.weekly['2026-11-29'], 90);
+  assert.equal(merged.income.weekly['2026-12-06'], 120);
+  assert.equal(merged.income.monthly['2026-11'], 400);
+  assert.equal(merged.allocations.week['2026-11-29'].a, 40);
+  assert.equal(merged.allocations.week['2026-12-06'].a, 60);
+  assert.equal(merged.remainders['week:2026-11-22'].amount, 30);
+  assert.equal(merged.remainders['week:2026-11-29'].amount, 20);
 });

@@ -1,7 +1,7 @@
 // Ceiling core — pure logic only. No DOM, no localStorage, no side effects.
 export const KEY = 'ceiling.v1';
 export const APP = 'ceiling';
-export const SCHEMA = 3;
+export const SCHEMA = 4;
 export const WEEKS_PER_MONTH = 4.33;
 
 export const uid = () => (globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2, 10));
@@ -60,6 +60,21 @@ export function defaultDateForPeriod(view, period = 'month', weekStart = 0, now 
   if (period === 'week') return weekStartFor(today, weekStart) === view ? today : view;
   return ym(now) === view ? today : `${view}-01`;
 }
+export const periodTag = (period, key) => `${period}:${key}`;
+export const validPeriodKey = (period, key) =>
+  period === 'week' ? validDate(key) : /^\d{4}-\d{2}$/.test(String(key));
+
+// Weeks are assigned to the month containing their start date.
+export function weeksInMonth(month, weekStart = 0) {
+  if (!/^\d{4}-\d{2}$/.test(String(month))) return [];
+  const end = `${month}-${pad(monthLength(month))}`;
+  const weeks = new Set();
+  for (let day = `${month}-01`; day <= end; day = addDays(day, 1)) {
+    const start = weekStartFor(day, weekStart);
+    if (start) weeks.add(start);
+  }
+  return [...weeks].sort();
+}
 
 const DECIMAL = /^(?:\d{1,9}(?:\.\d{1,2})?|\.\d{1,2})$/;
 export function parseAmount(raw) {
@@ -98,6 +113,9 @@ export function defaults() {
     period: 'month', weekStart: 0,
     weeklyLimits: Object.fromEntries(categories.map(c => [c.id, monthlyToWeekly(c.limit)])),
     weekOverrides: {},
+    income: { weeklyDefault: 0, monthlyDefault: 0, weekly: {}, monthly: {} },
+    allocations: { week: {}, month: {} },
+    remainders: {},
     expenses: [], recurring: [], monthLimits: {}, recurringSkips: {}, rollover: false,
     meta: { lastExport: null, countAtExport: 0, snoozedUntil: null, createdAt: new Date().toISOString() }
   };
@@ -112,6 +130,26 @@ export function normalize(raw) {
   out.rollover = raw.rollover === true;
   out.period = raw.period === 'week' ? 'week' : 'month';
   out.weekStart = Number.isInteger(raw.weekStart) && raw.weekStart >= 0 && raw.weekStart <= 6 ? raw.weekStart : 0;
+
+  const limitOrZero = value => { const parsed = parseLimit(value); return parsed === null ? 0 : parsed; };
+  const moneyMap = (source, validKey) => {
+    const clean = {};
+    if (source && typeof source === 'object' && !Array.isArray(source)) {
+      for (const [key, value] of Object.entries(source)) {
+        if (!validKey(key)) continue;
+        const amount = parseLimit(value);
+        if (amount !== null) clean[key] = amount;
+      }
+    }
+    return clean;
+  };
+  const rawIncome = raw.income && typeof raw.income === 'object' ? raw.income : {};
+  out.income = {
+    weeklyDefault: limitOrZero(rawIncome.weeklyDefault),
+    monthlyDefault: limitOrZero(rawIncome.monthlyDefault),
+    weekly: moneyMap(rawIncome.weekly, key => validDate(key)),
+    monthly: moneyMap(rawIncome.monthly, key => /^\d{4}-\d{2}$/.test(key))
+  };
 
   const catIds = new Set();
   const catMap = new Map();
@@ -150,6 +188,40 @@ export function normalize(raw) {
         if (id && limit !== null) clean[id] = limit;
       }
       if (Object.keys(clean).length) out.weekOverrides[key] = clean;
+    }
+  }
+
+  const validBucketKey = (p, key) => p === 'week' ? isWeekStart(key, out.weekStart) : /^\d{4}-\d{2}$/.test(String(key));
+  out.allocations = { week: {}, month: {} };
+  for (const p of ['week', 'month']) {
+    const source = raw.allocations?.[p];
+    if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+    for (const [key, row] of Object.entries(source)) {
+      if (!validBucketKey(p, key) || !row || typeof row !== 'object') continue;
+      const clean = {};
+      for (const [cid, value] of Object.entries(row)) {
+        const id = mappedCat(cid);
+        const amount = parseLimit(value);
+        if (id && amount !== null) clean[id] = amount;
+      }
+      if (Object.keys(clean).length) out.allocations[p][key] = clean;
+    }
+  }
+  out.remainders = {};
+  if (raw.remainders && typeof raw.remainders === 'object' && !Array.isArray(raw.remainders)) {
+    for (const [tag, row] of Object.entries(raw.remainders)) {
+      const split = String(tag).indexOf(':');
+      if (split < 0) continue;
+      const p = tag.slice(0, split), key = tag.slice(split + 1);
+      if (!['week', 'month'].includes(p) || !validBucketKey(p, key) || !row || typeof row !== 'object') continue;
+      const action = row.action === 'invest' || row.action === 'rollover' ? row.action : '';
+      const amount = parseLimit(row.amount);
+      if (action && amount !== null && amount > 0) {
+        out.remainders[periodTag(p, key)] = {
+          action, amount,
+          at: typeof row.at === 'string' ? row.at.slice(0, 40) : null
+        };
+      }
     }
   }
 
@@ -234,6 +306,59 @@ export function limitFor(state, catId, key, period = 'month', weekStart = 0) {
 }
 export const budgetFor = (state, key, period = 'month', weekStart = 0) =>
   round2(state.categories.reduce((t, c) => t + limitFor(state, c.id, key, period, weekStart), 0));
+
+// Money actually available for a period: logged pay (with defaults) + any rolled-over remainder.
+export function payFor(state, key, period = 'month', weekStart = 0) {
+  const income = state.income || {};
+  if (period === 'week') {
+    const weekly = income.weekly || {};
+    return round2(has(weekly, key) ? num(weekly[key]) : num(income.weeklyDefault));
+  }
+  const monthly = income.monthly || {};
+  if (has(monthly, key)) return round2(num(monthly[key]));
+  const weekly = income.weekly || {};
+  const weeks = weeksInMonth(key, weekStart);
+  const fromWeeks = round2(weeks.reduce((total, week) =>
+    total + (has(weekly, week) ? num(weekly[week]) : num(income.weeklyDefault)), 0));
+  if (fromWeeks > 0 || !num(income.monthlyDefault)) return fromWeeks;
+  return round2(num(income.monthlyDefault));
+}
+export function carryIn(state, key, period = 'month', weekStart = 0) {
+  const previous = shiftPeriod(key, -1, period, weekStart);
+  const decision = state.remainders?.[periodTag(period, previous)];
+  return decision?.action === 'rollover' ? round2(num(decision.amount)) : 0;
+}
+export const periodBudget = (state, key, period = 'month', weekStart = 0) =>
+  round2(payFor(state, key, period, weekStart) + carryIn(state, key, period, weekStart));
+
+export function allocationFor(state, catId, key, period = 'month') {
+  const row = state.allocations?.[period]?.[key];
+  return row && has(row, catId) ? round2(num(row[catId])) : 0;
+}
+export const allocatedFor = (state, key, period = 'month', categories = state.categories) =>
+  round2(categories.reduce((total, c) => total + allocationFor(state, c.id, key, period), 0));
+
+export function unallocatedFor(state, expenses, key, period = 'month', weekStart = 0) {
+  const row = state.allocations?.[period]?.[key] || {};
+  const spentWithoutAllocation = round2((expenses || []).reduce((total, e) => {
+    const cat = e?.cat || '';
+    return has(row, cat) && num(row[cat]) > 0 ? total : total + signed(e);
+  }, 0));
+  return round2(Math.max(0, periodBudget(state, key, period, weekStart) -
+    allocatedFor(state, key, period) - spentWithoutAllocation));
+}
+export function decideRemainder(state, key, period, action, expenses = state.expenses, weekStart = 0) {
+  if (action !== 'invest' && action !== 'rollover') return state;
+  const amount = unallocatedFor(state, expenses, key, period, weekStart);
+  return {
+    ...state,
+    remainders: {
+      ...(state.remainders || {}),
+      [periodTag(period, key)]: { action, amount, at: new Date().toISOString() }
+    }
+  };
+}
+export const remainderDecision = (state, key, period = 'month') => state.remainders?.[periodTag(period, key)] || null;
 
 export const signed = e => (e?.type === 'refund' ? -round2(num(e.amt)) : round2(num(e.amt)));
 export const sum = expenses => round2((expenses || []).reduce((t, e) => t + signed(e), 0));
@@ -348,6 +473,21 @@ export function mergeStates(current, incoming) {
   for (const [key, row] of Object.entries(incoming.weekOverrides || {})) {
     if (!out.weekOverrides[key]) out.weekOverrides[key] = {};
     for (const [cid, limit] of Object.entries(row)) if (!has(out.weekOverrides[key], cid)) out.weekOverrides[key][cid] = limit;
+  }
+  for (const scope of ['weekly', 'monthly']) {
+    if (!num(out.income[`${scope}Default`])) out.income[`${scope}Default`] = num(incoming.income?.[`${scope}Default`]);
+    for (const [key, amount] of Object.entries(incoming.income?.[scope] || {})) {
+      if (!has(out.income[scope], key)) out.income[scope][key] = amount;
+    }
+  }
+  for (const p of ['week', 'month']) {
+    for (const [key, row] of Object.entries(incoming.allocations?.[p] || {})) {
+      if (!out.allocations[p][key]) out.allocations[p][key] = {};
+      for (const [cid, amount] of Object.entries(row)) if (!has(out.allocations[p][key], cid)) out.allocations[p][key][cid] = amount;
+    }
+  }
+  for (const [tag, decision] of Object.entries(incoming.remainders || {})) {
+    if (!has(out.remainders, tag)) out.remainders[tag] = { ...decision };
   }
   return { state: out, counts };
 }
