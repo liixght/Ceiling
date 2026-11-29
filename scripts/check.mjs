@@ -30,6 +30,11 @@ check(html.includes('<script type="module" src="app.js"></script>'), 'index.html
 check(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'index.html should not contain inline scripts');
 check(html.includes('data-period="week"') && html.includes('data-period="month"'), 'period switch is missing from the shell');
 
+const app = read('app.js');
+check(!/income\[period\]/.test(app), 'pay dialog must use weekly/monthly income keys, not week/month');
+check(!/r\.dataset\.id, amount/.test(app), 'allocation rows expose id directly, not via dataset');
+check(/delete income\[incomeKey\]\[view\]/.test(app), 'clearing pay must use the mapped income key');
+
 const pkg = JSON.parse(read('package.json'));
 check(pkg.scripts?.test === 'node --test', 'package.json needs the test script');
 check(pkg.scripts?.check === 'node scripts/check.mjs', 'package.json needs the check script');

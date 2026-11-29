@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.2
+
+- Fixed Set pay save/clear: period keys (`week`/`month`) are now mapped to income keys (`weekly`/`monthly`).
+- Fixed Allocate save: allocation rows now read their category ID from the row object.
+- Added static regression guards and bumped the service-worker cache to `ceiling-v6`.
+
 ## 3.0.1
 
 - Split comma-separated declarations in hot render/normalize paths to avoid parser differences in Firefox-based browsers such as Zen.

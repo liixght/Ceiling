@@ -359,6 +359,8 @@ function openPeriodPicker() {
 
 function openPay() {
   const label = period === 'week' ? 'week' : 'month';
+  const incomeKey = period === 'week' ? 'weekly' : 'monthly';
+  const defaultKey = period === 'week' ? 'weeklyDefault' : 'monthlyDefault';
   const current = payFor(state, view, period, state.weekStart);
   dlg.innerHTML = `<form id="p" autocomplete="off">
     <h2 id="dlg-title">Pay for this ${label}</h2>
@@ -377,7 +379,7 @@ function openPay() {
   $('#clearpay').onclick = () => {
     if (!confirm(`Clear the recorded pay for this ${label} and use the default?`)) return;
     const income = clone(state.income);
-    delete income[period][view];
+    delete income[incomeKey][view];
     if (commit({ ...state, income }, 'Pay cleared')) closeDlg();
   };
   form.onsubmit = ev => {
@@ -388,10 +390,10 @@ function openPay() {
     if (amount === null) { err.textContent = 'Enter 0 or a positive amount with at most 2 decimals.'; form.elements.amt.focus(); return; }
     const income = clone(state.income);
     if (d.get('asDefault')) {
-      income[period === 'week' ? 'weeklyDefault' : 'monthlyDefault'] = amount;
-      delete income[period][view];
+      income[defaultKey] = amount;
+      delete income[incomeKey][view];
     } else {
-      income[period][view] = amount;
+      income[incomeKey][view] = amount;
     }
     if (commit({ ...state, income }, d.get('asDefault') ? 'Default pay saved' : 'Pay saved')) closeDlg();
   };
@@ -441,7 +443,7 @@ function openAllocate() {
       for (const r of rows()) {
         const amount = parseLimit(r.input.value);
         if (amount === null) { $('#err').textContent = 'Use 0 or positive amounts with at most 2 decimals.'; return; }
-        nextCats.push({ id: r.dataset.id, amount });
+        nextCats.push({ id: r.id, amount });
       }
       const row = Object.fromEntries(nextCats.map(c => [c.id, c.amount]));
       const allocations = clone(state.allocations);
