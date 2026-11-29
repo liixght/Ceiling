@@ -15,16 +15,24 @@ Then use the browser's "Install app" option if available. A **Weekly / Monthly**
 
 ## Weekly and monthly views
 
-- **Monthly view** is the original behaviour: calendar months, monthly limits, monthly recurring entries.
-- **Weekly view** groups expenses into 7-day periods. The week start day is configurable in Settings (**Sunday** by default — pick your payday if it is always the same weekday).
-- **Weekly limits are separate** from monthly limits. Existing data is migrated automatically: each weekly limit starts as the matching monthly limit ÷ 4.33. You can edit the default weekly limits, or override them for a specific week from Settings → "Weekly limits for". The "Derive weekly limits from monthly ÷ 4.33" button resets the defaults without touching monthly limits.
-- Navigation (‹ / ›), the period picker, History, category drill-down, CSV export, rollover, insights and the daily-pace hint all follow the selected period.
-- The app remembers your last period and week-start choice. Recurring entries are still monthly; weekly recurring entries are not part of this version.
+- **Monthly view** uses calendar months. **Weekly view** groups expenses into 7-day periods.
+- The week start day is configurable in Settings (**Sunday** by default — pick your payday if it is always the same weekday).
+- Navigation (‹ / ›), the period picker, History, category drill-down, CSV export, insights and the daily-pace hint all follow the selected period.
+- Recurring entries are still monthly; weekly recurring entries are not part of this version.
+
+## Pay, allocations and unallocated money
+
+- The budget is no longer guessed from category limits. Use **Set pay** to record the exact amount you were paid for the current week/month. A standing weekly/monthly default fills periods you haven't logged yet.
+- In **Monthly view**, the budget is the sum of that month's weekly pay entries (a week counts toward the month containing its start date), unless you set an explicit monthly pay amount.
+- Money starts **unallocated**. Use **Allocate** to assign part or all of it to categories; the unallocated remainder stays visible as a number and bar. Spending in allocated categories doesn't reduce unallocated money; uncategorised/unallocated spending does.
+- Category limits in Settings remain useful as **targets**. "Use my limits as targets" fills the allocation form from them, but nothing is allocated until you save.
+- When a remainder exists, choose **Invest in savings** or **Roll over**. The existing rollover setting decides the default if you don't choose; an explicit choice always wins. Rolled-over money is added to the next period's budget.
+- A dependency-free **spending mix donut** shows actual spend by category (refunds netted out), with a legend and percentages.
 
 ## Data and portability
 
 - Data lives in `localStorage` under **`ceiling.v1`**, scoped to the **origin** (scheme + host + port), not the URL path. Changing domain, `http` → `https`, or port loses access unless you export first.
-- Backups are JSON envelopes with `app`, `schemaVersion` and `exportedAt` (schema **v3**). Imports can **replace** everything or **merge** new records by ID. Legacy v1/v2 backups are accepted and normalized on import.
+- Backups are JSON envelopes with `app`, `schemaVersion` and `exportedAt` (schema **v4**). Imports can **replace** everything or **merge** new records by ID. Legacy v1–v3 backups are accepted and normalized on import.
 - Export regularly — Settings → Export. A banner reminds you after enough new expenses or after 30 days.
 - "Erase all" requires typing `ERASE`. Deletes and imports offer a short Undo.
 
@@ -55,6 +63,6 @@ When you change `index.html`, `app.js`, `core.js`, `styles.css`, the manifest or
 ## Known limits
 
 - No server-side sync; use Export/Import (merge) to move between devices.
-- Weekly limits derived from monthly are approximate (÷ 4.33).
+- Weekly limit targets derived from monthly are approximate (÷ 4.33); they are suggestions, not the budget.
 - Recurring entries are monthly only.
 - Browser storage can be evicted; `navigator.storage.persist()` is requested but best-effort.

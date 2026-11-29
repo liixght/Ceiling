@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0
+
+- Added a pay ledger: exact weekly/monthly pay entries plus standing weekly/monthly defaults.
+- Monthly budgets now come from the pay received in that month's weeks (weeks are assigned to their starting month), not from category limits.
+- Money starts unallocated; per-period allocations assign it to categories and keep the remainder visible.
+- Added Invest in savings / Roll over choices for the remainder, with the existing rollover setting as the default.
+- Added a dependency-free spend-by-category donut chart with legend and percentages.
+- Schema v4 migration; v1–v3 backups and stored data normalize automatically.
+
 ## 2.1.0
 
 - Added a **Weekly / Monthly** view switch; both views share the same expense data.

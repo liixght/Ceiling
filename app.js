@@ -1,9 +1,9 @@
 import {
   KEY, uid, ym, todayStr, num, round2, validDate, parseAmount, parseLimit, defaults, normalize,
-  catName, limitFor, budgetFor, signed, sum, byCategory, status, shiftMonth, dateInMonth,
+  catName, limitFor, sum, byCategory, status, shiftMonth, dateInMonth,
   daysLeft, materialize, insights, csvFor, exportEnvelope, parseBackup, mergeStates,
-  monthlyToWeekly, weekStartFor, weekRange, periodKeyFor, shiftPeriod, expensesForPeriod,
-  periodLabel, defaultDateForPeriod, isWeekStart, payFor, periodBudget, allocatedFor,
+  monthlyToWeekly, weekStartFor, shiftPeriod, expensesForPeriod,
+  periodLabel, defaultDateForPeriod, isWeekStart, payFor, carryIn, periodBudget, allocatedFor,
   allocationFor, unallocatedFor, decideRemainder, remainderDecision
 } from './core.js';
 
@@ -156,7 +156,9 @@ function render() {
 
 function budgetHTML(ex) {
   const spent = sum(ex);
-  const budget = periodBudget(state, view, period, state.weekStart);
+  const pay = payFor(state, view, period, state.weekStart);
+  const carry = carryIn(state, view, period, state.weekStart);
+  const budget = round2(pay + carry);
   const allocated = allocatedFor(state, view, period);
   const unallocated = unallocatedFor(state, ex, view, period, state.weekStart);
   const decision = remainderDecision(state, view, period);
@@ -172,9 +174,10 @@ function budgetHTML(ex) {
   if (ins.delta !== null) extra.push(`<p class="sub">${ins.delta >= 0 ? 'Up' : 'Down'} ${pctFmt(Math.abs(ins.delta))}% vs last ${period}</p>`);
   if (ins.top) extra.push(`<p class="sub">Biggest: ${esc(catName(state, ins.top[0]))} ${fmt(ins.top[1])}</p>`);
   const hero = `<section class="hero">
-    <p class="lbl">Pay for this ${period}</p>
+    <p class="lbl">Budget this ${period}</p>
     <p class="num">${fmt(budget)}</p>
     <div class="bar"><i class="${status(spent, budget)}" style="width:${pct}%"></i></div>
+    <p class="sub">Pay ${fmt(pay)}${carry > 0 ? ` + ${fmt(carry)} rolled over` : ''}</p>
     <p class="sub">${fmt(spent)} spent · ${fmt(allocated)} allocated · ${fmt(Math.max(0, left))} left</p>
     ${hint}${extra.join('')}</section>`;
   const unallocWidth = budget > 0 ? Math.min(100, (unallocated / budget) * 100) : 0;

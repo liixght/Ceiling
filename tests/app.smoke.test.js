@@ -47,7 +47,7 @@ globalThis.localStorage = { getItem: () => saved, setItem() {} };
 test('app starts in the saved weekly view and renders weekly budget copy', async () => {
   await import('../app.js');
   assert.match(node('#month').textContent, /–/);
-  assert.match(node('#app').innerHTML, /Pay for this week/);
+  assert.match(node('#app').innerHTML, /Budget this week/);
   assert.match(node('#app').innerHTML, /Unallocated/);
   assert.match(node('#app').innerHTML, /Spending mix/);
   assert.match(node('#app').innerHTML, /Food/);
