@@ -1,4 +1,6 @@
 // Ceiling core — pure logic only. No DOM, no localStorage, no side effects.
+import { DEFAULT_THEME, THEME_IDS } from './themes.js';
+
 export const KEY = 'ceiling.v1';
 export const APP = 'ceiling';
 export const SCHEMA = 4;
@@ -111,6 +113,7 @@ export function defaults() {
     app: APP, v: SCHEMA, currency: '₦',
     categories,
     period: 'month', weekStart: 0,
+    theme: DEFAULT_THEME, tutorialDone: false,
     weeklyLimits: Object.fromEntries(categories.map(c => [c.id, monthlyToWeekly(c.limit)])),
     weekOverrides: {},
     income: { weeklyDefault: 0, monthlyDefault: 0, weekly: {}, monthly: {} },
@@ -130,6 +133,8 @@ export function normalize(raw) {
   out.rollover = raw.rollover === true;
   out.period = raw.period === 'week' ? 'week' : 'month';
   out.weekStart = Number.isInteger(raw.weekStart) && raw.weekStart >= 0 && raw.weekStart <= 6 ? raw.weekStart : 0;
+  out.theme = THEME_IDS.includes(raw.theme) ? raw.theme : out.theme;
+  out.tutorialDone = raw.tutorialDone === true;
 
   const limitOrZero = value => { const parsed = parseLimit(value); return parsed === null ? 0 : parsed; };
   const moneyMap = (source, validKey) => {

@@ -6,6 +6,7 @@ import {
   periodLabel, defaultDateForPeriod, isWeekStart, payFor, carryIn, periodBudget, allocatedFor,
   allocationFor, unallocatedFor, decideRemainder, remainderDecision
 } from './core.js';
+import { THEMES, themeById, applyTheme, themeSwatches } from './themes.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -211,8 +212,8 @@ function budgetHTML(ex) {
   return hero + unallocCard + pieHTML(ex, by) + rows + orph + none;
 }
 
-const CHART_COLORS = ['#0E7A5F', '#C8641A', '#4F6BED', '#B33FA0', '#E0B100', '#2A9D8F', '#7B4BC7', '#8D6E63'];
 function pieHTML(ex, by) {
+  const colors = themeById(state.theme).chart;
   const entries = Object.entries(by).filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]);
   const total = round2(entries.reduce((t, [, value]) => t + value, 0));
   if (!entries.length) return `<section class="chart"><h3>Spending mix</h3><p class="empty sm">No spending to chart this ${period}.</p></section>`;
@@ -221,9 +222,9 @@ function pieHTML(ex, by) {
     const from = cursor;
     cursor += (value / total) * 100;
     const to = i === entries.length - 1 ? 100 : cursor;
-    return `${CHART_COLORS[i % CHART_COLORS.length]} ${from.toFixed(2)}% ${to.toFixed(2)}%`;
+    return `${colors[i % colors.length]} ${from.toFixed(2)}% ${to.toFixed(2)}%`;
   });
-  const legend = entries.map(([id, value], i) => `<li><i class="dot" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></i>
+  const legend = entries.map(([id, value], i) => `<li><i class="dot" style="background:${colors[i % colors.length]}"></i>
     <span>${esc(catName(state, id))}</span><b>${fmt(value)}</b><small>${pctFmt((value / total) * 100)}%</small></li>`).join('');
   return `<section class="chart"><div class="chart-head"><h3>Spending mix</h3><span>${fmt(total)}</span></div>
     <div class="pie" role="img" aria-label="Spending by category" style="background:conic-gradient(${stops.join(',')})"></div>
@@ -473,7 +474,7 @@ function openSettings() {
   let scope = 'default';
   const draft = {
     currency: state.currency, rollover: state.rollover,
-    period: state.period, weekStart: state.weekStart,
+    period: state.period, weekStart: state.weekStart, theme: state.theme,
     weeklyDefault: state.income.weeklyDefault, monthlyDefault: state.income.monthlyDefault,
     weeklyLimits: { ...state.weeklyLimits }, weekOverrides: clone(state.weekOverrides),
     cats: state.categories.map(c => ({ ...c, limit: limitFor(state, c.id, view, period, state.weekStart) }))
@@ -485,6 +486,7 @@ function openSettings() {
       draft.rollover = form.elements.rollover.checked;
       draft.period = form.elements.period.value;
       draft.weekStart = Number(form.elements.weekStart.value);
+      draft.theme = dlg.querySelector('.theme.on')?.dataset.theme || state.theme;
       draft.weeklyDefault = form.elements.weeklyDefault.value;
       draft.monthlyDefault = form.elements.monthlyDefault.value;
     }
@@ -505,6 +507,15 @@ function openSettings() {
       <label class="field">Currency symbol<input name="cur" maxlength="4" value="${esc(draft.currency)}"></label>
       <label class="field"><span>Default view</span><select name="period" id="period-set"><option value="month" ${draft.period === 'month' ? 'selected' : ''}>Monthly</option><option value="week" ${draft.period === 'week' ? 'selected' : ''}>Weekly</option></select></label>
       <label class="field"><span>Week starts on</span><select name="weekStart" id="weekstart">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((name, i) => `<option value="${i}" ${draft.weekStart === i ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+      <h3>Theme</h3>
+      <div class="themes">${THEMES.map(t => {
+        const on = draft.theme === t.id;
+        return `<button type="button" class="theme${on ? ' on' : ''}" data-theme="${esc(t.id)}" aria-pressed="${on}">
+          <span class="theme-name">${esc(t.name)}</span>
+          <span class="theme-note">${esc(t.note)}</span>
+          <span class="swatches" aria-label="${esc(t.name)} colors">${themeSwatches(t).map(([label, color]) => `<i title="${esc(label)}: ${esc(color)}" style="--swatch:${esc(color)}"></i>`).join('')}</span>
+        </button>`;
+      }).join('')}</div>
       <h3>Pay defaults</h3>
       <label class="field">Weekly pay default<input name="weeklyDefault" inputmode="decimal" placeholder="0" value="${esc(String(draft.weeklyDefault))}"></label>
       <label class="field">Monthly pay default<input name="monthlyDefault" inputmode="decimal" placeholder="0" value="${esc(String(draft.monthlyDefault))}"></label>
@@ -520,6 +531,11 @@ function openSettings() {
       <label class="field"><span>Default: roll unused budget into next ${draft.period} (you can still choose Invest in each period)</span><input name="rollover" type="checkbox" ${draft.rollover ? 'checked' : ''}></label>
       <h3>Recurring</h3>
       ${state.recurring.length ? state.recurring.map(r => `<div class="listrow"><span>${esc(catName(state, r.cat))} · ${fmt(r.amt)} · day ${r.day}</span><button type="button" data-delrec="${esc(r.id)}" aria-label="Remove recurring entry">&times;</button></div>`).join('') : '<p class="note">Tick “Repeat every month” when adding an expense.</p>'}
+      <h3>Guide</h3>
+      <div class="actions" style="margin-top:0;justify-content:flex-start">
+        <button type="button" class="ghost" id="replay-tut">Replay tutorial</button>
+        <button type="button" class="ghost" id="help">Help</button>
+      </div>
       <h3>Data</h3>
       <div class="actions" style="margin-top:0;justify-content:flex-start">
         <button type="button" class="ghost" id="exp">Export</button>
@@ -532,6 +548,19 @@ function openSettings() {
     </form>`;
     $('#scope').value = scope;
     $('#cancel').onclick = closeDlg;
+    dlg.addEventListener('close', () => applyTheme(document.documentElement, state.theme), { once: true });
+    dlg.querySelectorAll('.theme').forEach(b => b.onclick = () => {
+      sync();
+      draft.theme = b.dataset.theme;
+      applyTheme(document.documentElement, draft.theme);
+      dlg.querySelectorAll('.theme').forEach(x => {
+        const on = x.dataset.theme === draft.theme;
+        x.classList.toggle('on', on);
+        x.setAttribute('aria-pressed', String(on));
+      });
+    });
+    $('#replay-tut').onclick = () => { sync(); closeDlg(); openTutorial(); };
+    $('#help').onclick = () => { sync(); closeDlg(); openHelp(); };
     $('#period-set').onchange = ev => { sync(); draft.period = ev.target.value; scope = 'default'; reloadCats(); draw(); };
     $('#weekstart').onchange = ev => {
       sync();
@@ -599,7 +628,7 @@ function openSettings() {
       const ids = new Set(cats.map(c => c.id));
       const next = {
         ...state, currency, categories: cats, rollover: !!draft.rollover,
-        period: draft.period, weekStart: draft.weekStart,
+        period: draft.period, weekStart: draft.weekStart, theme: draft.theme,
         income: { ...state.income, weeklyDefault, monthlyDefault },
         monthLimits: { ...state.monthLimits },
         weeklyLimits: Object.fromEntries(Object.entries(draft.weeklyLimits).filter(([id]) => ids.has(id))),
@@ -622,6 +651,68 @@ function openSettings() {
     };
   };
   draw();
+  dlg.showModal();
+}
+
+const TUTORIAL_STEPS = [
+  {
+    title: 'Find your period',
+    body: '<p>Switch between <b>Monthly</b> and <b>Weekly</b> under the header. Use <b>‹ / ›</b> to move, tap the month label to jump, and tap the <b>◎ button</b> to return to the current month or week.</p>'
+  },
+  {
+    title: 'Fund the period',
+    body: '<p><b>Set pay</b> records the exact amount you were paid. <b>Allocate</b> assigns part of it to categories — money starts unallocated and the remainder stays visible. Choose <b>Invest</b> or <b>Roll over</b> for anything left.</p>'
+  },
+  {
+    title: 'Make it yours',
+    body: '<p>Settings holds the defaults you can change: week start (Sunday), currency (₦), category names and limits, standing weekly/monthly pay, default view, rollover preference and theme. Replay this guide there; full details live in <b>Help</b>.</p>'
+  }
+];
+
+function openTutorial() {
+  let step = 0;
+  dlg.addEventListener('close', () => {
+    if (state.tutorialDone) return;
+    const next = { ...state, tutorialDone: true };
+    if (persist(next)) state = next;
+  }, { once: true });
+  const draw = () => {
+    const current = TUTORIAL_STEPS[step];
+    dlg.innerHTML = `<form id="tut" autocomplete="off">
+      <h2 id="dlg-title">Welcome to Ceiling</h2>
+      <p class="note">Step ${step + 1} of ${TUTORIAL_STEPS.length}</p>
+      <div class="tut-step"><h3>${esc(current.title)}</h3>${current.body}</div>
+      <div class="actions">
+        <button type="button" class="ghost" id="tut-help">Help</button>
+        ${step ? '<button type="button" class="ghost" id="tut-back">Back</button>' : ''}
+        <button type="button" class="primary" id="tut-next">${step === TUTORIAL_STEPS.length - 1 ? 'Done' : 'Next'}</button>
+      </div>
+    </form>`;
+    $('#tut-help').onclick = () => { closeDlg(); openHelp(); };
+    if ($('#tut-back')) $('#tut-back').onclick = () => { step--; draw(); };
+    $('#tut-next').onclick = () => {
+      if (step === TUTORIAL_STEPS.length - 1) closeDlg();
+      else { step++; draw(); }
+    };
+  };
+  draw();
+  dlg.showModal();
+}
+
+function openHelp() {
+  dlg.innerHTML = `<form id="helpdlg" autocomplete="off">
+    <h2 id="dlg-title">Help</h2>
+    <p class="note">Anything not in the quick tutorial is here.</p>
+    <details open><summary>Logging expenses</summary><p>Tap <b>+ Add expense</b> to log one. Tap any row in History to edit or delete it. Mark a refund to subtract it; tick “Repeat every month” for a standing monthly entry.</p></details>
+    <details><summary>Browsing</summary><p>The <b>History</b> tab lists entries. Search filters notes and category names. Tap a category on the budget screen to drill into it; use <b>Show more</b> for older entries.</p></details>
+    <details><summary>Reading the numbers</summary><p>The hero shows pay plus any rollover, daily pace and the change from the previous period. The donut shows actual spend by category, with refunds netted out and percentages in the legend.</p></details>
+    <details><summary>Weeks and months</summary><p>Week start is set in Settings (Sunday by default). A week that crosses a month boundary counts toward the month containing its start date. Weekly limits derived from monthly limits use ÷ 4.33 as a target, not a rule.</p></details>
+    <details><summary>Data and devices</summary><p>Settings → Export makes a JSON backup; Import can merge or replace. CSV exports the current period. Erase all requires typing <b>ERASE</b>. Data is stored on this device and this origin only, so export before changing domain, scheme or port.</p></details>
+    <details><summary>Install and updates</summary><p>Use the <b>Install</b> button when your browser offers it. The app works offline. When a new version is ready, a banner offers <b>Reload</b>.</p></details>
+    <div class="actions"><button type="button" class="ghost" id="help-tut">Tutorial</button><button type="button" class="primary" id="help-close">Close</button></div>
+  </form>`;
+  $('#help-close').onclick = closeDlg;
+  $('#help-tut').onclick = () => { closeDlg(); openTutorial(); };
   dlg.showModal();
 }
 
@@ -741,6 +832,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 
+applyTheme(document.documentElement, state.theme);
 ensureMonth(ym(new Date()));
 render();
-if (new URLSearchParams(location.search).get('action') === 'add') openExpense();
+if (!state.tutorialDone) openTutorial();
+else if (new URLSearchParams(location.search).get('action') === 'add') openExpense();

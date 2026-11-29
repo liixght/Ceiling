@@ -35,6 +35,14 @@ check(!/income\[period\]/.test(app), 'pay dialog must use weekly/monthly income 
 check(!/r\.dataset\.id, amount/.test(app), 'allocation rows expose id directly, not via dataset');
 check(/delete income\[incomeKey\]\[view\]/.test(app), 'clearing pay must use the mapped income key');
 
+const vercel = JSON.parse(read('vercel.json'));
+check(vercel.outputDirectory === '.', 'Vercel must serve files from the repository root');
+check(
+  (vercel.headers || []).some(h => h.source === '/sw.js' &&
+    (h.headers || []).some(x => x.key === 'Cache-Control' && x.value.includes('must-revalidate'))),
+  'Vercel must serve sw.js with a revalidation header'
+);
+
 const pkg = JSON.parse(read('package.json'));
 check(pkg.scripts?.test === 'node --test', 'package.json needs the test script');
 check(pkg.scripts?.check === 'node scripts/check.mjs', 'package.json needs the check script');
