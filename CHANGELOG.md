@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.1
+
+- Split comma-separated declarations in hot render/normalize paths to avoid parser differences in Firefox-based browsers such as Zen.
+- Bumped the service-worker cache to `ceiling-v5`.
+
 ## 3.0.0
 
 - Added a pay ledger: exact weekly/monthly pay entries plus standing weekly/monthly defaults.

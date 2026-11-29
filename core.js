@@ -212,7 +212,8 @@ export function normalize(raw) {
     for (const [tag, row] of Object.entries(raw.remainders)) {
       const split = String(tag).indexOf(':');
       if (split < 0) continue;
-      const p = tag.slice(0, split), key = tag.slice(split + 1);
+      const p = tag.slice(0, split);
+      const key = tag.slice(split + 1);
       if (!['week', 'month'].includes(p) || !validBucketKey(p, key) || !row || typeof row !== 'object') continue;
       const action = row.action === 'invest' || row.action === 'rollover' ? row.action : '';
       const amount = parseLimit(row.amount);

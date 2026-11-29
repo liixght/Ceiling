@@ -196,7 +196,9 @@ function budgetHTML(ex) {
       <button type="button" class="ghost" data-act="allocate">Allocate</button>
     </div>${choice}</section>`;
   const rows = state.categories.map(c => {
-    const s = round2(by[c.id] || 0), lim = allocationFor(state, c.id, view, period), st = status(s, lim);
+    const s = round2(by[c.id] || 0);
+    const lim = allocationFor(state, c.id, view, period);
+    const st = status(s, lim);
     const right = lim > 0 ? (s > lim ? `<span class="left over">${fmt(s - lim)} over</span>` : `<span class="left">${fmt(lim - s)} left</span>`) : `<span class="left">${fmt(s)}</span>`;
     return `<div class="row"><button class="row-main" data-cat="${esc(c.id)}"><div class="top"><span class="name">${esc(c.name)}</span>${right}</div>
       ${lim > 0 ? `<div class="bar"><i class="${st}" style="width:${Math.max(0, Math.min((s / lim) * 100, 100))}%"></i></div><p class="meta">${fmt(s)} of ${fmt(lim)} allocated</p>` : ''}</button>
@@ -238,7 +240,8 @@ function listHTML(ex, isCategory) {
   items = [...items].reverse().sort((a, b) => b.date.localeCompare(a.date));
   const shown = items.slice(0, historyLimit);
   const head = isCategory ? `<div class="viewhead"><button class="icon" id="back" aria-label="Back to budget">&#8249;</button><h2>${esc(activeCat === '' ? 'Uncategorised' : catName(state, activeCat))}</h2></div>` : '';
-  let out = '', last = '';
+  let out = '';
+  let last = '';
   for (const e of shown) {
     if (e.date !== last) {
       last = e.date;
