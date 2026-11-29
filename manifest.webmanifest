@@ -1,12 +1,22 @@
 {
+  "id": "./",
   "name": "Ceiling",
   "short_name": "Ceiling",
-  "description": "Simple monthly spending limits by category. Offline, no ads, no account.",
+  "description": "Simple spending limits by category. Offline, no ads, no account.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#F2F4F3",
   "theme_color": "#0E7A5F",
+  "categories": ["finance", "productivity"],
+  "shortcuts": [
+    {
+      "name": "Add expense",
+      "short_name": "Add",
+      "description": "Log a new expense",
+      "url": "./index.html?action=add"
+    }
+  ],
   "icons": [
     {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
     {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}

@@ -4,329 +4,42 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ceiling</title>
+<meta name="description" content="Simple monthly spending limits by category. Offline, no ads, no account.">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#F2F4F3" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0E1513" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0E7A5F">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Ceiling">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<style>
-:root{
-  --bg:#F2F4F3;--surface:#FFFFFF;--ink:#101A17;--muted:#5B6B66;--line:#DCE3E0;
-  --ok:#0E7A5F;--warn:#C8641A;--over:#C62F2F;--accent:#0E7A5F;--on-accent:#FFFFFF;
-  color-scheme:light dark;
-}
-@media (prefers-color-scheme:dark){
-  :root{--bg:#0E1513;--surface:#162320;--ink:#E8F0ED;--muted:#8FA39C;--line:#25352F;
-    --ok:#3CC8A0;--warn:#E89A4A;--over:#F0605A;--accent:#3CC8A0;--on-accent:#06130F}
-}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--ink)}
-body{font:16px/1.4 "Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif;min-height:100dvh}
-button,input{font:inherit;color:inherit}
-button{cursor:pointer}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
-.wrap{max-width:520px;margin:0 auto;padding:0 20px}
-
-header{position:sticky;top:0;z-index:5;background:var(--bg);padding-top:env(safe-area-inset-top)}
-header .wrap{display:flex;align-items:center;justify-content:space-between;height:56px}
-.mnav{display:flex;align-items:center;gap:4px}
-.mnav h1{font-size:1.05rem;font-weight:650;margin:0;min-width:9.5rem;text-align:center}
-.icon{width:40px;height:40px;border:0;background:none;border-radius:50%;font-size:1.3rem;line-height:1;color:var(--muted)}
-.icon:active{background:var(--line)}
-
-main{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
-.hero{padding:18px 0 22px}
-.lbl{margin:0;color:var(--muted);font-size:.9rem}
-.num{margin:2px 0 14px;font-size:3.1rem;line-height:1.05;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.num.over{color:var(--over)}
-.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
-.bar i{display:block;height:100%;border-radius:4px;background:var(--ok);transition:width .3s}
-.bar i.warn{background:var(--warn)}.bar i.over{background:var(--over)}
-.sub{margin:10px 0 0;color:var(--muted);font-size:.9rem}
-.sub+.sub{margin-top:2px}
-
-.row{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:14px 0 15px}
-.row .top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:8px}
-.row .name{font-weight:600}
-.row .left{font-variant-numeric:tabular-nums;font-weight:600}
-.row .left.over{color:var(--over)}
-.row .bar{height:6px}
-.row .meta{margin:6px 0 0;color:var(--muted);font-size:.85rem;font-variant-numeric:tabular-nums}
-
-.day{margin:22px 0 4px;color:var(--muted);font-size:.85rem;font-weight:600}
-.item{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 0}
-.item small{display:block;color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}
-.item b{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
-.empty{color:var(--muted);padding:28px 0;text-align:center}
-
-nav{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-nav .wrap{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:72px;gap:8px}
-.tab{background:none;border:0;height:48px;color:var(--muted);font-weight:600;border-radius:12px}
-.tab[aria-current="true"]{color:var(--ink)}
-.add{background:var(--accent);color:var(--on-accent);border:0;border-radius:26px;height:52px;padding:0 24px;font-weight:700;font-size:1rem;box-shadow:0 2px 10px rgba(0,0,0,.18)}
-.add:active{transform:scale(.97)}
-
-dialog{border:0;padding:0;width:min(100%,520px);max-width:100%;margin:auto auto 0;background:var(--surface);color:var(--ink);border-radius:22px 22px 0 0;max-height:92dvh;overflow:auto}
-dialog::backdrop{background:rgba(0,0,0,.5)}
-dialog form{padding:22px 20px calc(20px + env(safe-area-inset-bottom))}
-h2{margin:0 0 16px;font-size:1.15rem}
-h3{margin:22px 0 8px;font-size:.95rem;color:var(--muted);font-weight:600}
-.big{display:flex;align-items:center;gap:6px;font-size:2.4rem;font-weight:700;margin-bottom:14px;font-variant-numeric:tabular-nums}
-.big input{flex:1;min-width:0;border:0;background:none;font-size:inherit;font-weight:inherit;outline:none;padding:0}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
-.chip input{position:absolute;opacity:0;pointer-events:none}
-.chip span{display:inline-block;padding:8px 14px;border:1px solid var(--line);border-radius:20px;font-size:.95rem}
-.chip input:checked+span{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
-.chip input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
-dialog input:not([type=radio]){width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-bottom:10px}
-dialog .big input{width:auto;padding:0;border:0;background:none;margin:0}
-.field{display:block;color:var(--muted);font-size:.9rem}
-.field input{margin-top:6px}
-.crow{display:grid;grid-template-columns:1fr 110px 36px;gap:8px;align-items:center}
-.crow input{margin:0 0 8px !important}
-.crow .x{background:none;border:0;font-size:1.4rem;color:var(--muted);height:40px;margin-bottom:8px}
-.actions{display:flex;gap:10px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap}
-.actions .danger{margin-right:auto}
-.primary,.ghost,.danger{height:46px;padding:0 20px;border-radius:12px;font-weight:600;border:1px solid transparent}
-.primary{background:var(--accent);color:var(--on-accent)}
-.ghost{background:none;border-color:var(--line)}
-.danger{background:none;color:var(--over);border-color:var(--line)}
-.note{color:var(--muted);font-size:.85rem;margin:12px 0 0}
-@media (prefers-reduced-motion:reduce){*{transition:none !important}}
-</style>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<a class="skip" href="#app">Skip to content</a>
 <header><div class="wrap">
   <div class="mnav">
     <button class="icon" id="prev" aria-label="Previous month">&#8249;</button>
-    <h1 id="month" aria-live="polite"></h1>
+    <button id="month" aria-label="Jump to a month" aria-live="polite"></button>
     <button class="icon" id="next" aria-label="Next month">&#8250;</button>
   </div>
-  <button class="icon" id="gear" aria-label="Settings">&#9881;</button>
+  <div class="tools">
+    <button class="icon" id="today" aria-label="Jump to current month" hidden>&#9678;</button>
+    <button class="icon" id="install" aria-label="Install Ceiling" hidden>Install</button>
+    <button class="icon" id="gear" aria-label="Settings">&#9881;</button>
+  </div>
 </div></header>
-
-<main><div class="wrap" id="app"></div></main>
-
-<nav><div class="wrap">
-  <button class="tab" data-tab="budget">Budget</button>
+<div class="wrap"><div id="banner" class="banner" role="status"></div></div>
+<div class="wrap"><div id="searchbar" class="searchbar"><input id="search" type="search" placeholder="Search notes or categories" aria-label="Search this month"></div></div>
+<main><div class="wrap" id="app" role="tabpanel" aria-label="Budget details"></div></main>
+<nav role="tablist" aria-label="Views"><div class="wrap">
+  <button class="tab" role="tab" data-tab="budget">Budget</button>
   <button class="add" id="add">+ Add expense</button>
-  <button class="tab" data-tab="history">History</button>
+  <button class="tab" role="tab" data-tab="history">History</button>
 </div></nav>
-
-<dialog id="sheet"></dialog>
-<input type="file" id="file" accept="application/json" hidden>
-
-<script>
-const KEY='ceiling.v1';
-const $=s=>document.querySelector(s);
-const uid=()=>Math.random().toString(36).slice(2,9);
-const pad=n=>String(n).padStart(2,'0');
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const ym=d=>d.getFullYear()+'-'+pad(d.getMonth()+1);
-const todayStr=()=>{const d=new Date();return ym(d)+'-'+pad(d.getDate())};
-const sum=a=>a.reduce((t,e)=>t+e.amt,0);
-
-const defaults=()=>({currency:'₦',categories:[
-  {id:'food',name:'Food',limit:40000},
-  {id:'transport',name:'Transport',limit:15000},
-  {id:'fun',name:'Entertainment',limit:10000},
-  {id:'data',name:'Data and airtime',limit:5000},
-  {id:'other',name:'Other',limit:10000}],expenses:[]});
-
-let state=load();
-let view=new Date(); view.setDate(1);
-let tab='budget';
-
-function load(){
-  try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.categories)&&Array.isArray(s.expenses))return s}catch(e){}
-  return defaults();
-}
-function save(){localStorage.setItem(KEY,JSON.stringify(state))}
-const fmt=n=>state.currency+Number(n).toLocaleString('en-NG',{maximumFractionDigits:2});
-const catName=id=>(state.categories.find(c=>c.id===id)||{name:'Uncategorised'}).name;
-
-function render(){
-  const m=ym(view);
-  $('#month').textContent=view.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
-  const ex=state.expenses.filter(e=>e.date.startsWith(m));
-  $('#app').innerHTML=tab==='budget'?budgetHTML(ex):historyHTML(ex);
-  document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));
-}
-
-function status(spent,limit){return limit>0?(spent>limit?'over':spent>=limit*.85?'warn':''):''}
-
-function budgetHTML(ex){
-  const spent=sum(ex);
-  const budget=state.categories.reduce((a,c)=>a+(+c.limit||0),0);
-  const left=budget-spent;
-  const by={};ex.forEach(e=>by[e.cat]=(by[e.cat]||0)+e.amt);
-  const now=new Date();
-  let hero;
-  if(budget>0){
-    const pct=Math.min(spent/budget*100,100);
-    let hint='';
-    if(ym(now)===ym(view)&&left>0){
-      const days=new Date(now.getFullYear(),now.getMonth()+1,0).getDate()-now.getDate()+1;
-      hint=`<p class="sub">${fmt(left/days)} a day for ${days} more day${days>1?'s':''}</p>`;
-    }
-    hero=`<section class="hero">
-      <p class="lbl">${left>=0?'Left this month':'Over budget by'}</p>
-      <p class="num ${left<0?'over':''}">${fmt(Math.abs(left))}</p>
-      <div class="bar"><i class="${status(spent,budget)}" style="width:${pct}%"></i></div>
-      <p class="sub">${fmt(spent)} spent of ${fmt(budget)}</p>${hint}</section>`;
-  }else{
-    hero=`<section class="hero"><p class="lbl">Spent this month</p><p class="num">${fmt(spent)}</p>
-      <p class="sub">Set monthly limits in settings to see what is left.</p></section>`;
-  }
-  const rows=state.categories.map(c=>{
-    const s=by[c.id]||0,lim=+c.limit||0,st=status(s,lim);
-    const right=lim>0?(s>lim?`<span class="left over">${fmt(s-lim)} over</span>`:`<span class="left">${fmt(lim-s)} left</span>`):`<span class="left">${fmt(s)}</span>`;
-    return `<button class="row" data-cat="${esc(c.id)}"><div class="top"><span class="name">${esc(c.name)}</span>${right}</div>
-      ${lim>0?`<div class="bar"><i class="${st}" style="width:${Math.min(s/lim*100,100)}%"></i></div><p class="meta">${fmt(s)} of ${fmt(lim)}</p>`:''}</button>`;
-  }).join('');
-  const orphan=ex.filter(e=>!state.categories.some(c=>c.id===e.cat));
-  const orph=orphan.length?`<button class="row" data-cat=""><div class="top"><span class="name">Uncategorised</span><span class="left">${fmt(sum(orphan))}</span></div></button>`:'';
-  const none=state.categories.length?'':'<p class="empty">No categories yet. Open settings to add some.</p>';
-  return hero+rows+orph+none;
-}
-
-function historyHTML(ex){
-  if(!ex.length)return '<p class="empty">Nothing logged this month. Tap Add expense to log your first one.</p>';
-  const list=[...ex].reverse().sort((a,b)=>b.date.localeCompare(a.date));
-  let out='',last='';
-  for(const e of list){
-    if(e.date!==last){
-      last=e.date;
-      out+=`<p class="day">${new Date(e.date+'T00:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</p>`;
-    }
-    out+=`<button class="item" data-id="${e.id}"><span>${esc(catName(e.cat))}${e.note?`<small>${esc(e.note)}</small>`:''}</span><b>${fmt(e.amt)}</b></button>`;
-  }
-  return out;
-}
-
-const dlg=$('#sheet');
-const closeDlg=()=>dlg.close();
-
-function openExpense(id,preCat){
-  const e=id?state.expenses.find(x=>x.id===id):null;
-  const cat=e?e.cat:(preCat!==undefined&&preCat!==null&&preCat!==''?preCat:(state.categories[0]||{}).id);
-  const date=e?e.date:(ym(new Date())===ym(view)?todayStr():ym(view)+'-01');
-  dlg.innerHTML=`<form id="f" autocomplete="off">
-    <h2>${e?'Edit expense':'Add expense'}</h2>
-    <label class="big" aria-label="Amount">${esc(state.currency)}<input name="amt" inputmode="decimal" placeholder="0" required value="${e?e.amt:''}"></label>
-    <div class="chips" role="radiogroup" aria-label="Category">${state.categories.map(c=>`<label class="chip"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id===cat?'checked':''}><span>${esc(c.name)}</span></label>`).join('')}</div>
-    <input name="note" placeholder="Note (optional)" maxlength="80" value="${esc(e?e.note||'':'')}">
-    <input name="date" type="date" required value="${date}">
-    <div class="actions">
-      ${e?'<button type="button" class="danger" id="del">Delete</button>':''}
-      <button type="button" class="ghost" id="cancel">Cancel</button>
-      <button class="primary">Save</button>
-    </div></form>`;
-  const f=$('#f');
-  $('#cancel').onclick=closeDlg;
-  if(e)$('#del').onclick=()=>{if(confirm('Delete this expense?')){state.expenses=state.expenses.filter(x=>x.id!==e.id);save();closeDlg();render()}};
-  f.onsubmit=ev=>{
-    ev.preventDefault();
-    const d=new FormData(f);
-    const amt=parseFloat(String(d.get('amt')).replace(/,/g,''));
-    if(!(amt>0)){f.elements.amt.focus();return}
-    const rec={id:e?e.id:uid(),cat:d.get('cat')||'',amt,note:String(d.get('note')).trim(),date:d.get('date')};
-    if(e)Object.assign(e,rec);else state.expenses.push(rec);
-    save();closeDlg();render();
-  };
-  dlg.showModal();
-  if(!e)f.elements.amt.focus();
-}
-
-function openSettings(){
-  let cats=state.categories.map(c=>({...c}));
-  const sync=()=>{
-    const rows=[...dlg.querySelectorAll('.crow')];
-    if(rows.length)cats=rows.map(r=>({id:r.dataset.id,name:r.querySelector('.n').value,limit:r.querySelector('.l').value}));
-  };
-  const draw=()=>{
-    dlg.innerHTML=`<form id="s" autocomplete="off">
-      <h2>Settings</h2>
-      <label class="field">Currency symbol<input name="cur" maxlength="4" value="${esc(state.currency)}"></label>
-      <h3>Monthly limits</h3>
-      <div>${cats.map(c=>`<div class="crow" data-id="${esc(c.id)}">
-        <input class="n" aria-label="Category name" maxlength="24" value="${esc(c.name)}">
-        <input class="l" aria-label="Monthly limit" inputmode="decimal" placeholder="0" value="${c.limit||''}">
-        <button type="button" class="x" aria-label="Remove ${esc(c.name)}">&times;</button></div>`).join('')}</div>
-      <button type="button" class="ghost" id="addcat">Add category</button>
-      <h3>Data</h3>
-      <div class="actions" style="margin-top:0;justify-content:flex-start">
-        <button type="button" class="ghost" id="exp">Export</button>
-        <button type="button" class="ghost" id="imp">Import</button>
-        <button type="button" class="danger" id="wipe" style="margin-right:0">Erase all</button>
-      </div>
-      <p class="note">Everything stays on this device. Export a backup now and then.</p>
-      <div class="actions"><button type="button" class="ghost" id="cancel">Cancel</button><button class="primary">Save</button></div>
-    </form>`;
-    $('#cancel').onclick=closeDlg;
-    $('#addcat').onclick=()=>{sync();cats.push({id:uid(),name:'',limit:''});draw();const n=dlg.querySelectorAll('.crow .n');n[n.length-1].focus()};
-    dlg.querySelectorAll('.crow .x').forEach(b=>b.onclick=()=>{
-      sync();
-      const id=b.parentElement.dataset.id;
-      const used=state.expenses.filter(e=>e.cat===id).length;
-      if(used&&!confirm(`${used} expense${used>1?'s':''} use this category and will show as Uncategorised. Remove it?`))return;
-      cats=cats.filter(c=>c.id!==id);draw();
-    });
-    $('#exp').onclick=exportData;
-    $('#imp').onclick=()=>$('#file').click();
-    $('#wipe').onclick=()=>{if(confirm('Erase all categories and expenses on this device? This cannot be undone.')){state=defaults();save();closeDlg();render()}};
-    $('#s').onsubmit=ev=>{
-      ev.preventDefault();sync();
-      state.currency=($('#s').elements.cur.value.trim())||'₦';
-      state.categories=cats.filter(c=>c.name.trim()).map(c=>({id:c.id,name:c.name.trim(),limit:parseFloat(String(c.limit).replace(/,/g,''))||0}));
-      save();closeDlg();render();
-    };
-  };
-  draw();dlg.showModal();
-}
-
-function exportData(){
-  const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);
-  a.download=`ceiling-backup-${todayStr()}.json`;
-  a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-}
-$('#file').onchange=async ev=>{
-  const f=ev.target.files[0];ev.target.value='';
-  if(!f)return;
-  try{
-    const d=JSON.parse(await f.text());
-    if(!Array.isArray(d.categories)||!Array.isArray(d.expenses))throw 0;
-    if(!confirm('Replace everything on this device with this backup?'))return;
-    state={
-      currency:String(d.currency||'₦').slice(0,4),
-      categories:d.categories.map(c=>({id:String(c.id||uid()),name:String(c.name||'').slice(0,24),limit:+c.limit||0})),
-      expenses:d.expenses.filter(e=>e&&+e.amt>0&&/^\d{4}-\d{2}-\d{2}$/.test(e.date)).map(e=>({id:String(e.id||uid()),cat:String(e.cat||''),amt:+e.amt,note:String(e.note||'').slice(0,80),date:e.date}))
-    };
-    save();closeDlg();render();
-  }catch(e){alert('That file is not a valid Ceiling backup.')}
-};
-
-$('#app').addEventListener('click',e=>{
-  const row=e.target.closest('.row'),item=e.target.closest('.item');
-  if(row)openExpense(null,row.dataset.cat);
-  else if(item)openExpense(item.dataset.id);
-});
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
-$('#add').onclick=()=>openExpense();
-$('#gear').onclick=openSettings;
-$('#prev').onclick=()=>{view.setMonth(view.getMonth()-1);render()};
-$('#next').onclick=()=>{view.setMonth(view.getMonth()+1);render()};
-dlg.addEventListener('click',e=>{if(e.target===dlg)closeDlg()});
-
-render();
-if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
-</script>
+<div id="toast" class="toast" role="status"></div>
+<dialog id="sheet" aria-labelledby="dlg-title"></dialog>
+<input type="file" id="file" accept="application/json,.json" hidden>
+<script type="module" src="app.js"></script>
 </body>
 </html>
