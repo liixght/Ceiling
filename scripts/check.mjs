@@ -49,6 +49,8 @@ check(pkg.scripts?.check === 'node scripts/check.mjs', 'package.json needs the c
 
 const themeData = read('themes.js');
 check(/export const THEMES\s*=/.test(themeData), 'themes.js must export THEMES data');
+check((themeData.match(/id: '/g) || []).length === 6, 'themes.js must define six themes');
+check((themeData.match(/swatches: \[/g) || []).length === 6, 'each theme must define four signature swatches');
 check(sw.includes("'./themes.js'"), 'service worker must cache themes.js');
 check(app.includes("from './themes.js'"), 'app.js must import themes.js');
 check(app.includes('function openTutorial') && app.includes('function openHelp'), 'tutorial/help dialogs are missing');
@@ -58,6 +60,7 @@ check(/week start/i.test(app) && /currency/i.test(app), 'tutorial must list conf
 const css = read('styles.css');
 check(css.includes('.theme-name{') && css.includes('.swatches i{'), 'theme picker styles are missing');
 check(css.includes('.tut-step{') && css.includes('#helpdlg details{'), 'tutorial/help styles are missing');
+check(css.includes('.settings-actions{position:sticky'), 'settings actions must stay visible');
 
 if (problems.length) {
   console.error('Checks failed:');

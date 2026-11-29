@@ -12,6 +12,7 @@ export const THEMES = [
       ok: '#2563EB', warn: '#B45309', over: '#DC2626', accent: '#2563EB', onAccent: '#FFFFFF',
       backdrop: 'rgba(11,15,20,.5)', shadow: 'rgba(11,15,20,.18)'
     },
+    swatches: ['#F3F5F7', '#0B0F14', '#5C6773', '#2563EB'],
     chart: ['#2563EB', '#0B0F14', '#64748B', '#94A3B8', '#B45309', '#DC2626']
   },
   {
@@ -24,6 +25,7 @@ export const THEMES = [
       ok: '#A21CAF', warn: '#E11D48', over: '#BE123C', accent: '#DB2777', onAccent: '#FFFFFF',
       backdrop: 'rgba(58,13,43,.45)', shadow: 'rgba(190,18,60,.18)'
     },
+    swatches: ['#FFF5F9', '#DB2777', '#A21CAF', '#E11D48'],
     chart: ['#DB2777', '#A21CAF', '#E11D48', '#BE123C', '#F472B6', '#7E22CE']
   },
   {
@@ -36,6 +38,7 @@ export const THEMES = [
       ok: '#2DD4BF', warn: '#FBBF24', over: '#FB7185', accent: '#22D3EE', onAccent: '#04222B',
       backdrop: 'rgba(0,0,0,.65)', shadow: 'rgba(0,0,0,.4)'
     },
+    swatches: ['#07131A', '#22D3EE', '#2DD4BF', '#E6F6F5'],
     chart: ['#22D3EE', '#2DD4BF', '#FBBF24', '#FB7185', '#A78BFA', '#94A3B8']
   },
   {
@@ -48,7 +51,34 @@ export const THEMES = [
       ok: '#B45309', warn: '#CA8A04', over: '#B91C1C', accent: '#EA580C', onAccent: '#FFFFFF',
       backdrop: 'rgba(42,33,24,.45)', shadow: 'rgba(120,70,20,.16)'
     },
+    swatches: ['#FBF7EF', '#EA580C', '#B45309', '#2A2118'],
     chart: ['#EA580C', '#B45309', '#CA8A04', '#78716C', '#0F766E', '#B91C1C']
+  },
+  {
+    id: 'forest',
+    name: 'Forest Green',
+    note: 'Dark green inspired by the Ceiling logo.',
+    scheme: 'dark',
+    colors: {
+      bg: '#07120D', surface: '#0E2118', ink: '#E7F5EC', muted: '#8FB3A1', line: '#1E3A2C',
+      ok: '#34D399', warn: '#FBBF24', over: '#FB7185', accent: '#0E7A5F', onAccent: '#FFFFFF',
+      backdrop: 'rgba(0,0,0,.65)', shadow: 'rgba(0,0,0,.45)'
+    },
+    swatches: ['#07120D', '#0E7A5F', '#34D399', '#E7F5EC'],
+    chart: ['#0E7A5F', '#34D399', '#A3E635', '#FBBF24', '#FB7185', '#8FB3A1']
+  },
+  {
+    id: 'blackwhite',
+    name: 'Black & White',
+    note: 'Pure monochrome with no color accents.',
+    scheme: 'dark',
+    colors: {
+      bg: '#000000', surface: '#111111', ink: '#FFFFFF', muted: '#A3A3A3', line: '#2E2E2E',
+      ok: '#FFFFFF', warn: '#BDBDBD', over: '#E5E5E5', accent: '#FFFFFF', onAccent: '#000000',
+      backdrop: 'rgba(0,0,0,.75)', shadow: 'rgba(0,0,0,.6)'
+    },
+    swatches: ['#000000', '#FFFFFF', '#A3A3A3', '#2E2E2E'],
+    chart: ['#FFFFFF', '#D4D4D4', '#A3A3A3', '#737373', '#525252', '#262626']
   }
 ];
 
@@ -69,8 +99,5 @@ export function applyTheme(root, id) {
 }
 
 export function themeSwatches(theme) {
-  return [
-    ...Object.entries(theme.colors).map(([name, color]) => [name, color]),
-    ...theme.chart.map((color, i) => [`chart ${i + 1}`, color])
-  ];
+  return theme.swatches.slice(0, 4).map((color, i) => [`major ${i + 1}`, color]);
 }

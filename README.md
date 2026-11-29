@@ -15,7 +15,7 @@ Then use the browser's "Install app" option if available. A **Weekly / Monthly**
 
 ## Themes, tutorial and help
 
-- Four themes live in `themes.js`: Mono + Blue, Pink / Purple / Red, Midnight Teal and Sand + Clay. Settings shows each as a button with swatches for every color used, including chart colors; the donut follows the active theme.
+- Six themes live in `themes.js`: Mono + Blue, Pink / Purple / Red, Midnight Teal, Sand + Clay, Forest Green and Black & White. Settings shows each as a button with its four signature colors; the donut and charts follow the active theme.
 - The first launch opens a short tutorial. Replay it from **Settings → Guide**. It covers the Weekly/Monthly switch, ‹ / › navigation, the ◎ current-period button, pay/allocation basics and all configurable defaults.
 - **Settings → Help** holds the rest: editing expenses, search, insights, week/month rules, backups, install and updates.
 

@@ -9,6 +9,7 @@ import {
   periodBudget, allocatedFor, allocationFor, unallocatedFor, decideRemainder,
   remainderDecision, periodTag
 } from '../core.js';
+import { THEMES, themeById, themeSwatches } from '../themes.js';
 
 test('defaults are v4 with pay, allocations and remainder tracking', () => {
   const d = defaults();
@@ -359,4 +360,15 @@ test('normalize accepts valid theme preferences and rejects unknown themes', () 
   assert.equal(valid.theme, 'candy');
   assert.equal(valid.tutorialDone, true);
   assert.equal(normalize({ ...d, theme: 'nope' }).theme, 'mono-blue');
+});
+
+test('themes expose six unique palettes with four signature swatches each', () => {
+  assert.equal(THEMES.length, 6);
+  assert.equal(new Set(THEMES.map(t => t.id)).size, 6);
+  for (const theme of THEMES) {
+    assert.equal(themeSwatches(theme).length, 4);
+    assert.equal(themeSwatches(theme).length, theme.swatches.length);
+    assert.equal(themeById(theme.id).id, theme.id);
+  }
+  assert.equal(themeById('missing').id, THEMES[0].id);
 });

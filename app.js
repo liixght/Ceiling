@@ -507,15 +507,6 @@ function openSettings() {
       <label class="field">Currency symbol<input name="cur" maxlength="4" value="${esc(draft.currency)}"></label>
       <label class="field"><span>Default view</span><select name="period" id="period-set"><option value="month" ${draft.period === 'month' ? 'selected' : ''}>Monthly</option><option value="week" ${draft.period === 'week' ? 'selected' : ''}>Weekly</option></select></label>
       <label class="field"><span>Week starts on</span><select name="weekStart" id="weekstart">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((name, i) => `<option value="${i}" ${draft.weekStart === i ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
-      <h3>Theme</h3>
-      <div class="themes">${THEMES.map(t => {
-        const on = draft.theme === t.id;
-        return `<button type="button" class="theme${on ? ' on' : ''}" data-theme="${esc(t.id)}" aria-pressed="${on}">
-          <span class="theme-name">${esc(t.name)}</span>
-          <span class="theme-note">${esc(t.note)}</span>
-          <span class="swatches" aria-label="${esc(t.name)} colors">${themeSwatches(t).map(([label, color]) => `<i title="${esc(label)}: ${esc(color)}" style="--swatch:${esc(color)}"></i>`).join('')}</span>
-        </button>`;
-      }).join('')}</div>
       <h3>Pay defaults</h3>
       <label class="field">Weekly pay default<input name="weeklyDefault" inputmode="decimal" placeholder="0" value="${esc(String(draft.weeklyDefault))}"></label>
       <label class="field">Monthly pay default<input name="monthlyDefault" inputmode="decimal" placeholder="0" value="${esc(String(draft.monthlyDefault))}"></label>
@@ -544,7 +535,16 @@ function openSettings() {
         <button type="button" class="danger" id="wipe" style="margin-right:0">Erase all</button>
       </div>
       <p class="note">Everything stays on this device. Export a backup now and then.</p>
-      <div class="actions"><button type="button" class="ghost" id="cancel">Cancel</button><button class="primary">Save</button></div>
+      <h3>Theme</h3>
+      <div class="themes">${THEMES.map(t => {
+        const on = draft.theme === t.id;
+        return `<button type="button" class="theme${on ? ' on' : ''}" data-theme="${esc(t.id)}" aria-pressed="${on}">
+          <span class="theme-name">${esc(t.name)}</span>
+          <span class="theme-note">${esc(t.note)}</span>
+          <span class="swatches" aria-label="${esc(t.name)} colors">${themeSwatches(t).map(([label, color]) => `<i title="${esc(label)}: ${esc(color)}" style="--swatch:${esc(color)}"></i>`).join('')}</span>
+        </button>`;
+      }).join('')}</div>
+      <div class="actions settings-actions"><button type="button" class="ghost" id="cancel">Cancel</button><button class="primary">Save</button></div>
     </form>`;
     $('#scope').value = scope;
     $('#cancel').onclick = closeDlg;

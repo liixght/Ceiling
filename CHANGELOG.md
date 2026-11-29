@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.0
+
+- Theme buttons now show four signature colors instead of every palette entry.
+- Added **Forest Green**, a dark green theme matched to the app logo, and **Black & White**, a full monochrome dark theme.
+- Moved the theme picker to the bottom of Settings so budgeting, pay and data controls come first.
+- Made Settings' Cancel/Save actions a sticky bottom bar that stays visible while scrolling.
+- Bumped the service-worker cache to `ceiling-v9`.
+
 ## 3.1.1
 
 - Fixed the missing theme-picker, tutorial and help stylesheet rules; theme buttons now stack their labels and show all color swatches.

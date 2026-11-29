@@ -150,3 +150,5 @@ dialog input[type=checkbox]{width:auto;height:auto;padding:0;margin:8px 0 10px;a
 #helpdlg details{border-top:1px solid var(--line);padding:10px 0}
 #helpdlg summary{font-weight:700;cursor:pointer}
 #helpdlg details p{margin:8px 0 0;color:var(--muted);font-size:.88rem;line-height:1.5}
+.settings-actions{position:sticky;bottom:0;z-index:4;margin:18px -20px calc(-20px - env(safe-area-inset-bottom));padding:12px 20px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface);box-shadow:0 -8px 18px var(--shadow)}
+.settings-actions .primary{flex:1}
