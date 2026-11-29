@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ceiling</title>
-<meta name="description" content="Simple monthly spending limits by category. Offline, no ads, no account.">
+<meta name="description" content="Simple weekly or monthly spending limits by category. Offline, no ads, no account.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0E7A5F">
 <meta name="mobile-web-app-capable" content="yes">
@@ -29,6 +29,10 @@
     <button class="icon" id="gear" aria-label="Settings">&#9881;</button>
   </div>
 </div></header>
+<div class="wrap"><div class="period" role="group" aria-label="Budget period">
+  <button type="button" data-period="month" aria-pressed="true">Monthly</button>
+  <button type="button" data-period="week" aria-pressed="false">Weekly</button>
+</div></div>
 <div class="wrap"><div id="banner" class="banner" role="status"></div></div>
 <div class="wrap"><div id="searchbar" class="searchbar"><input id="search" type="search" placeholder="Search notes or categories" aria-label="Search this month"></div></div>
 <main><div class="wrap" id="app" role="tabpanel" aria-label="Budget details"></div></main>

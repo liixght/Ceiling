@@ -28,6 +28,9 @@ header .wrap{display:flex;align-items:center;justify-content:space-between;heigh
 .tools .icon{font-size:1rem}
 .tools .icon:disabled{display:none}
 #install{font-size:.8rem;font-weight:700;width:auto;padding:0 12px;border-radius:20px;border:1px solid var(--line)}
+.period{display:flex;gap:6px;padding:10px 0 2px}
+.period button{flex:1;height:40px;border:1px solid var(--line);background:none;border-radius:10px;color:var(--muted);font-weight:600}
+.period button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 
 .searchbar{display:none;padding:6px 0 2px}
 .searchbar.on{display:block}

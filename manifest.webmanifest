@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Ceiling",
   "short_name": "Ceiling",
-  "description": "Simple spending limits by category. Offline, no ads, no account.",
+  "description": "Simple weekly or monthly spending limits by category. Offline, no ads, no account.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

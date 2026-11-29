@@ -1,7 +1,8 @@
 // Ceiling core — pure logic only. No DOM, no localStorage, no side effects.
 export const KEY = 'ceiling.v1';
 export const APP = 'ceiling';
-export const SCHEMA = 2;
+export const SCHEMA = 3;
+export const WEEKS_PER_MONTH = 4.33;
 
 export const uid = () => (globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2, 10));
 export const pad = n => String(n).padStart(2, '0');
@@ -9,11 +10,55 @@ export const ym = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 export const todayStr = () => { const d = new Date(); return `${ym(d)}-${pad(d.getDate())}`; };
 export const num = (n, fallback = 0) => { const x = Number(n); return Number.isFinite(x) ? x : fallback; };
 export const round2 = n => Math.round((num(n) + Number.EPSILON) * 100) / 100;
+export const monthlyToWeekly = limit => round2(num(limit) / WEEKS_PER_MONTH);
+const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj || {}, key);
 
 export function validDate(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const d = new Date(`${s}T00:00:00`);
   return !Number.isNaN(d.getTime()) && ym(d) === s.slice(0, 7) && pad(d.getDate()) === s.slice(8, 10);
+}
+
+// Date strings are compared lexically, so helpers use UTC to avoid DST drift.
+export function addDays(s, delta) {
+  const [y, m, d] = String(s).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+}
+export function weekStartFor(dateStr, weekStart = 0) {
+  if (!validDate(dateStr)) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return addDays(dateStr, -((day - weekStart + 7) % 7));
+}
+export const isWeekStart = (key, weekStart = 0) => validDate(key) && weekStartFor(key, weekStart) === key;
+export const weekRange = key => ({ start: key, end: addDays(key, 6) });
+
+export function periodRange(key, period = 'month') {
+  if (period === 'week') return weekRange(key);
+  return { start: `${key}-01`, end: `${key}-${pad(monthLength(key))}` };
+}
+export function periodKeyFor(dateStr, period = 'month', weekStart = 0) {
+  return period === 'week' ? weekStartFor(dateStr, weekStart) : String(dateStr).slice(0, 7);
+}
+export function shiftPeriod(key, delta, period = 'month', weekStart = 0) {
+  return period === 'week' ? addDays(key, delta * 7) : shiftMonth(key, delta);
+}
+export function expensesForPeriod(expenses, key, period = 'month', weekStart = 0) {
+  const { start, end } = periodRange(key, period, weekStart);
+  if (!start || !end) return [];
+  return (expenses || []).filter(e => e && typeof e.date === 'string' && e.date >= start && e.date <= end);
+}
+export function periodLabel(key, period = 'month') {
+  if (period === 'month') return new Date(`${key}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const { start, end } = weekRange(key);
+  const short = s => new Date(`${s}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return `${short(start)} – ${short(end)}, ${end.slice(0, 4)}`;
+}
+export function defaultDateForPeriod(view, period = 'month', weekStart = 0, now = new Date()) {
+  const today = todayStr();
+  if (period === 'week') return weekStartFor(today, weekStart) === view ? today : view;
+  return ym(now) === view ? today : `${view}-01`;
 }
 
 const DECIMAL = /^(?:\d{1,9}(?:\.\d{1,2})?|\.\d{1,2})$/;
@@ -40,15 +85,19 @@ const safeId = (value, used, prefix) => {
 };
 
 export function defaults() {
+  const categories = [
+    { id: 'food', name: 'Food', limit: 40000 },
+    { id: 'transport', name: 'Transport', limit: 15000 },
+    { id: 'fun', name: 'Entertainment', limit: 10000 },
+    { id: 'data', name: 'Data and airtime', limit: 5000 },
+    { id: 'other', name: 'Other', limit: 10000 }
+  ];
   return {
     app: APP, v: SCHEMA, currency: '₦',
-    categories: [
-      { id: 'food', name: 'Food', limit: 40000 },
-      { id: 'transport', name: 'Transport', limit: 15000 },
-      { id: 'fun', name: 'Entertainment', limit: 10000 },
-      { id: 'data', name: 'Data and airtime', limit: 5000 },
-      { id: 'other', name: 'Other', limit: 10000 }
-    ],
+    categories,
+    period: 'month', weekStart: 0,
+    weeklyLimits: Object.fromEntries(categories.map(c => [c.id, monthlyToWeekly(c.limit)])),
+    weekOverrides: {},
     expenses: [], recurring: [], monthLimits: {}, recurringSkips: {}, rollover: false,
     meta: { lastExport: null, countAtExport: 0, snoozedUntil: null, createdAt: new Date().toISOString() }
   };
@@ -61,6 +110,8 @@ export function normalize(raw) {
 
   out.currency = typeof raw.currency === 'string' && raw.currency.trim() ? raw.currency.trim().slice(0, 4) : out.currency;
   out.rollover = raw.rollover === true;
+  out.period = raw.period === 'week' ? 'week' : 'month';
+  out.weekStart = Number.isInteger(raw.weekStart) && raw.weekStart >= 0 && raw.weekStart <= 6 ? raw.weekStart : 0;
 
   const catIds = new Set();
   const catMap = new Map();
@@ -78,6 +129,29 @@ export function normalize(raw) {
     const s = String(id ?? '');
     return catMap.has(s) ? catMap.get(s) : (catIds.has(s) ? s : '');
   };
+
+  // v2 backups have no weekly limits: derive them from the monthly limits.
+  out.weeklyLimits = Object.fromEntries(out.categories.map(c => [c.id, monthlyToWeekly(c.limit)]));
+  if (raw.weeklyLimits && typeof raw.weeklyLimits === 'object' && !Array.isArray(raw.weeklyLimits)) {
+    for (const [cid, value] of Object.entries(raw.weeklyLimits)) {
+      const id = mappedCat(cid);
+      const limit = parseLimit(value);
+      if (id && limit !== null && has(out.weeklyLimits, id)) out.weeklyLimits[id] = limit;
+    }
+  }
+  out.weekOverrides = {};
+  if (raw.weekOverrides && typeof raw.weekOverrides === 'object' && !Array.isArray(raw.weekOverrides)) {
+    for (const [key, row] of Object.entries(raw.weekOverrides)) {
+      if (!isWeekStart(key, out.weekStart) || !row || typeof row !== 'object') continue;
+      const clean = {};
+      for (const [cid, value] of Object.entries(row)) {
+        const id = mappedCat(cid);
+        const limit = parseLimit(value);
+        if (id && limit !== null) clean[id] = limit;
+      }
+      if (Object.keys(clean).length) out.weekOverrides[key] = clean;
+    }
+  }
 
   const recIds = new Set();
   const recMap = new Map();
@@ -147,12 +221,19 @@ export function normalize(raw) {
 
 export const catName = (state, id) => (state.categories.find(c => c.id === id) || { name: 'Uncategorised' }).name;
 
-export function limitFor(state, catId, month) {
-  const row = state.monthLimits?.[month];
-  if (row && Object.prototype.hasOwnProperty.call(row, catId)) return num(row[catId]);
+export function limitFor(state, catId, key, period = 'month', weekStart = 0) {
+  if (period === 'week') {
+    const row = state.weekOverrides?.[key];
+    if (row && has(row, catId)) return num(row[catId]);
+    if (state.weeklyLimits && has(state.weeklyLimits, catId)) return num(state.weeklyLimits[catId]);
+    return monthlyToWeekly(state.categories.find(c => c.id === catId)?.limit);
+  }
+  const row = state.monthLimits?.[key];
+  if (row && has(row, catId)) return num(row[catId]);
   return num(state.categories.find(c => c.id === catId)?.limit);
 }
-export const budgetFor = (state, month) => round2(state.categories.reduce((t, c) => t + limitFor(state, c.id, month), 0));
+export const budgetFor = (state, key, period = 'month', weekStart = 0) =>
+  round2(state.categories.reduce((t, c) => t + limitFor(state, c.id, key, period, weekStart), 0));
 
 export const signed = e => (e?.type === 'refund' ? -round2(num(e.amt)) : round2(num(e.amt)));
 export const sum = expenses => round2((expenses || []).reduce((t, e) => t + signed(e), 0));
@@ -172,7 +253,15 @@ export const shiftMonth = (key, delta) => {
 };
 export const monthLength = key => { const [y, m] = String(key).split('-').map(Number); return new Date(y, m, 0).getDate(); };
 export const dateInMonth = (key, day) => `${key}-${pad(Math.min(Math.max(1, day), monthLength(key)))}`;
-export function daysLeft(key, now = new Date()) {
+export function daysLeft(key, now = new Date(), period = 'month', weekStart = 0) {
+  const today = todayStr();
+  if (period === 'week') {
+    const { start, end } = weekRange(key);
+    if (today < start || today > end) return 0;
+    const [y1, m1, d1] = today.split('-').map(Number);
+    const [y2, m2, d2] = end.split('-').map(Number);
+    return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000) + 1;
+  }
   if (key !== ym(now)) return 0;
   return new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
 }
@@ -252,6 +341,13 @@ export function mergeStates(current, incoming) {
   }
   for (const [rid, months] of Object.entries(incoming.recurringSkips || {})) {
     out.recurringSkips[rid] = [...new Set([...(out.recurringSkips[rid] || []), ...months])];
+  }
+  for (const [cid, limit] of Object.entries(incoming.weeklyLimits || {})) {
+    if (!has(out.weeklyLimits, cid)) out.weeklyLimits[cid] = limit;
+  }
+  for (const [key, row] of Object.entries(incoming.weekOverrides || {})) {
+    if (!out.weekOverrides[key]) out.weekOverrides[key] = {};
+    for (const [cid, limit] of Object.entries(row)) if (!has(out.weekOverrides[key], cid)) out.weekOverrides[key][cid] = limit;
   }
   return { state: out, counts };
 }

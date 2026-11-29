@@ -3,16 +3,22 @@ import assert from 'node:assert/strict';
 import {
   defaults, normalize, parseAmount, parseLimit, validDate, round2, sum, byCategory,
   signed, status, limitFor, budgetFor, shiftMonth, dateInMonth, materialize,
-  insights, csvFor, exportEnvelope, parseBackup, mergeStates
+  insights, csvFor, exportEnvelope, parseBackup, mergeStates,
+  weekStartFor, weekRange, shiftPeriod, expensesForPeriod, periodRange, daysLeft,
+  defaultDateForPeriod, isWeekStart, monthlyToWeekly
 } from '../core.js';
 
-test('defaults are v2 with a full shape', () => {
+test('defaults are v3 with monthly and weekly settings', () => {
   const d = defaults();
-  assert.equal(d.v, 2);
+  assert.equal(d.v, 3);
   assert.equal(d.categories.length, 5);
   assert.deepEqual(d.expenses, []);
   assert.deepEqual(d.recurring, []);
   assert.equal(d.rollover, false);
+  assert.equal(d.period, 'month');
+  assert.equal(d.weekStart, 0);
+  assert.equal(d.weeklyLimits.food, monthlyToWeekly(40000));
+  assert.deepEqual(d.weekOverrides, {});
 });
 
 test('normalize rejects corrupt records instead of crashing later', () => {
@@ -113,6 +119,54 @@ test('month helpers handle year boundaries and short months', () => {
   assert.equal(dateInMonth('2024-02', 31), '2024-02-29');
 });
 
+test('weeks start on the configured weekday, Sunday by default', () => {
+  assert.equal(weekStartFor('2026-11-29', 0), '2026-11-29');
+  assert.equal(weekStartFor('2026-11-29', 1), '2026-11-23');
+  assert.deepEqual(weekRange('2026-11-29'), { start: '2026-11-29', end: '2026-12-05' });
+  assert.equal(isWeekStart('2026-11-25', 0), false);
+  assert.equal(isWeekStart('2026-11-29', 0), true);
+  assert.equal(shiftPeriod('2026-11-29', -1, 'week', 0), '2026-11-22');
+  assert.equal(shiftPeriod('2026-11', -1, 'month'), '2026-10');
+});
+
+test('period filtering uses inclusive date ranges across month boundaries', () => {
+  const expenses = [
+    { date: '2026-11-28' }, { date: '2026-11-29' }, { date: '2026-12-05' }, { date: '2026-12-06' }
+  ];
+  assert.deepEqual(expensesForPeriod(expenses, '2026-11-29', 'week', 0).map(e => e.date), ['2026-11-29', '2026-12-05']);
+  assert.deepEqual(periodRange('2026-11', 'month'), { start: '2026-11-01', end: '2026-11-30' });
+  assert.equal(daysLeft('2026-11-29', new Date(2026, 10, 29), 'week', 0), 7);
+  assert.equal(daysLeft('2026-11-22', new Date(2026, 10, 29), 'week', 0), 0);
+  assert.equal(daysLeft('2026-11', new Date(2026, 10, 29), 'month', 0), 2);
+});
+
+test('weekly limits are separate from monthly limits and support per-week overrides', () => {
+  const s = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    weeklyLimits: { a: 50 },
+    weekOverrides: { '2026-11-29': { a: 70 } },
+    period: 'week', weekStart: 0
+  });
+  assert.equal(s.period, 'week');
+  assert.equal(limitFor(s, 'a', '2026-12-06', 'week', 0), 50);
+  assert.equal(limitFor(s, 'a', '2026-11-29', 'week', 0), 70);
+  assert.equal(limitFor(s, 'a', '2026-11', 'month'), 100);
+  assert.equal(budgetFor(s, '2026-12-06', 'week', 0), 50);
+});
+
+test('v2 data migrates to derived weekly limits and validates week overrides', () => {
+  const s = normalize({
+    v: 2,
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    weekOverrides: { '2026-11-25': { a: 10 }, '2026-11-29': { a: 20 } }
+  });
+  assert.equal(s.v, 3);
+  assert.equal(s.weeklyLimits.a, monthlyToWeekly(100));
+  assert.deepEqual(s.weekOverrides, { '2026-11-29': { a: 20 } });
+  assert.equal(defaultDateForPeriod('2026-11-29', 'week', 0, new Date(2026, 10, 29)), '2026-11-29');
+  assert.equal(defaultDateForPeriod('2026-11-22', 'week', 0, new Date(2026, 10, 29)), '2026-11-22');
+});
+
 test('materialize fills months once and honours skips', () => {
   const base = normalize({
     categories: [{ id: 'a', name: 'A', limit: 0 }],
@@ -145,7 +199,7 @@ test('backup envelope round-trips and legacy imports still work', () => {
   const s = normalize({ categories: [{ id: 'a', name: 'A', limit: 1 }], expenses: [{ id: 'e', cat: 'a', amt: 2, date: '2026-11-01' }] });
   const parsed = parseBackup(JSON.stringify(exportEnvelope(s)));
   assert.equal(parsed.state.expenses.length, 1);
-  assert.equal(parsed.schemaVersion, 2);
+  assert.equal(parsed.schemaVersion, 3);
   const legacy = parseBackup(JSON.stringify({ categories: [], expenses: [{ id: 'e', amt: 1, date: '2026-11-01' }] }));
   assert.equal(legacy.state.expenses.length, 1);
   assert.throws(() => parseBackup('{"app":"other","categories":[],"expenses":[]}'));
@@ -166,4 +220,22 @@ test('merge adds new records by id and keeps existing ones', () => {
   assert.equal(merged.counts.expenses, 1);
   assert.equal(merged.state.categories.find(c => c.id === 'a').name, 'Old');
   assert.equal(merged.state.expenses.length, 2);
+});
+
+test('merge adds weekly limits and week overrides without clobbering current values', () => {
+  const current = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }],
+    weeklyLimits: { a: 23.09 },
+    weekOverrides: { '2026-11-29': { a: 30 } }
+  });
+  const incoming = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 100 }, { id: 'b', name: 'B', limit: 50 }],
+    weeklyLimits: { a: 99, b: 11.55 },
+    weekOverrides: { '2026-11-29': { a: 99 }, '2026-12-06': { b: 12 } }
+  });
+  const merged = mergeStates(current, incoming).state;
+  assert.equal(merged.weeklyLimits.a, 23.09);
+  assert.equal(merged.weeklyLimits.b, 11.55);
+  assert.equal(merged.weekOverrides['2026-11-29'].a, 30);
+  assert.equal(merged.weekOverrides['2026-12-06'].b, 12);
 });
