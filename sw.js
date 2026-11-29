@@ -1,5 +1,5 @@
-const CACHE = 'ceiling-v6';
-const ASSETS = ['./', './index.html', './styles.css', './app.js', './core.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'ceiling-v7';
+const ASSETS = ['./', './index.html', './styles.css', './app.js', './core.js', './themes.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const INDEX = new Request('./index.html');
 
 self.addEventListener('install', e => {

@@ -47,6 +47,14 @@ const pkg = JSON.parse(read('package.json'));
 check(pkg.scripts?.test === 'node --test', 'package.json needs the test script');
 check(pkg.scripts?.check === 'node scripts/check.mjs', 'package.json needs the check script');
 
+const themeData = read('themes.js');
+check(/export const THEMES\s*=/.test(themeData), 'themes.js must export THEMES data');
+check(sw.includes("'./themes.js'"), 'service worker must cache themes.js');
+check(app.includes("from './themes.js'"), 'app.js must import themes.js');
+check(app.includes('function openTutorial') && app.includes('function openHelp'), 'tutorial/help dialogs are missing');
+check(app.includes('◎ button'), 'tutorial must mention the current-period button');
+check(/week start/i.test(app) && /currency/i.test(app), 'tutorial must list configurable defaults');
+
 if (problems.length) {
   console.error('Checks failed:');
   for (const problem of problems) console.error(`- ${problem}`);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0
+
+- Added four data-defined themes with swatch buttons and live preview; chart colors follow the active theme.
+- Added a first-run tutorial, replayable from Settings, covering period navigation, the current-period button and configurable defaults.
+- Added a full Help section in Settings for everything outside the tutorial.
+- Added `themes.js` to the offline cache (`ceiling-v7`).
+
 ## 3.0.2
 
 - Fixed Set pay save/clear: period keys (`week`/`month`) are now mapped to income keys (`weekly`/`monthly`).

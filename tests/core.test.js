@@ -24,6 +24,8 @@ test('defaults are v4 with pay, allocations and remainder tracking', () => {
   assert.deepEqual(d.income, { weeklyDefault: 0, monthlyDefault: 0, weekly: {}, monthly: {} });
   assert.deepEqual(d.allocations, { week: {}, month: {} });
   assert.deepEqual(d.remainders, {});
+  assert.equal(d.theme, 'mono-blue');
+  assert.equal(d.tutorialDone, false);
 });
 
 test('normalize rejects corrupt records instead of crashing later', () => {
@@ -348,4 +350,13 @@ test('merge adds pay entries, allocations and remainder decisions without clobbe
   assert.equal(merged.allocations.week['2026-12-06'].a, 60);
   assert.equal(merged.remainders['week:2026-11-22'].amount, 30);
   assert.equal(merged.remainders['week:2026-11-29'].amount, 20);
+});
+
+
+test('normalize accepts valid theme preferences and rejects unknown themes', () => {
+  const d = defaults();
+  const valid = normalize({ ...d, theme: 'candy', tutorialDone: true });
+  assert.equal(valid.theme, 'candy');
+  assert.equal(valid.tutorialDone, true);
+  assert.equal(normalize({ ...d, theme: 'nope' }).theme, 'mono-blue');
 });

@@ -13,6 +13,12 @@ python3 -m http.server 8000
 
 Then use the browser's "Install app" option if available. A **Weekly / Monthly** switch sits under the header.
 
+## Themes, tutorial and help
+
+- Four themes live in `themes.js`: Mono + Blue, Pink / Purple / Red, Midnight Teal and Sand + Clay. Settings shows each as a button with swatches for every color used, including chart colors; the donut follows the active theme.
+- The first launch opens a short tutorial. Replay it from **Settings → Guide**. It covers the Weekly/Monthly switch, ‹ / › navigation, the ◎ current-period button, pay/allocation basics and all configurable defaults.
+- **Settings → Help** holds the rest: editing expenses, search, insights, week/month rules, backups, install and updates.
+
 ## Weekly and monthly views
 
 - **Monthly view** uses calendar months. **Weekly view** groups expenses into 7-day periods.
@@ -45,7 +51,7 @@ npm run check   # validates manifest, service-worker assets and static structure
 
 `core.js` holds pure logic (dates, periods, limits, validation, merge) with no DOM. `app.js` owns rendering and events. `sw.js` caches static assets and serves navigations network-first so updates are not stuck behind a stale cache.
 
-When you change `index.html`, `app.js`, `core.js`, `styles.css`, the manifest or icons, **bump `CACHE` in `sw.js`** so clients pick up the new files.
+When you change `index.html`, `app.js`, `core.js`, `themes.js`, `styles.css`, the manifest or icons, **bump `CACHE` in `sw.js`** so clients pick up the new files.
 
 ## Structure
 
@@ -54,7 +60,8 @@ When you change `index.html`, `app.js`, `core.js`, `styles.css`, the manifest or
 | `index.html` | App shell |
 | `app.js` | UI, state, event handlers |
 | `core.js` | Pure, testable logic |
-| `styles.css` | Theme, light/dark, mobile layout |
+| `styles.css` | CSS variables and mobile layout |
+| `themes.js` | Theme color data and generic application |
 | `sw.js` | Offline cache + update handling |
 | `manifest.webmanifest` | PWA metadata |
 | `tests/` | `node:test` suites |

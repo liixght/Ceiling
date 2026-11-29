@@ -26,7 +26,8 @@ const periods = ['month', 'week'].map(period => Object.assign(makeNode(`period:$
 
 globalThis.document = {
   querySelector: node,
-  querySelectorAll: sel => (sel === '.tab' ? tabs : sel === '[data-period]' ? periods : [])
+  querySelectorAll: sel => (sel === '.tab' ? tabs : sel === '[data-period]' ? periods : []),
+  documentElement: { style: { setProperty() {} }, dataset: {} }
 };
 globalThis.window = { addEventListener() {} };
 Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
@@ -52,4 +53,6 @@ test('app starts in the saved weekly view and renders weekly budget copy', async
   assert.match(node('#app').innerHTML, /Spending mix/);
   assert.match(node('#app').innerHTML, /Food/);
   assert.equal(periods.find(p => p.dataset.period === 'week').getAttribute('aria-pressed'), 'true');
+  assert.match(node('#sheet').innerHTML, /Welcome to Ceiling/);
+  assert.match(node('#sheet').innerHTML, /◎ button/);
 });
