@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.3.0
+
+- Recurring entries now follow the active view: weekly in Weekly view and monthly in Monthly view.
+- Replaced the repeat checkbox with a custom slide switch.
+- Deleting one generated recurring entry skips only that date for weekly series (or that month for monthly series).
+- Added normalization and materialization support for weekly recurring entries.
+- Bumped the service-worker cache to `ceiling-v10`.
+
 ## 3.2.0
 
 - Theme buttons now show four signature colors instead of every palette entry.

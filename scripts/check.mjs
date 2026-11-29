@@ -56,11 +56,15 @@ check(app.includes("from './themes.js'"), 'app.js must import themes.js');
 check(app.includes('function openTutorial') && app.includes('function openHelp'), 'tutorial/help dialogs are missing');
 check(app.includes('◎ button'), 'tutorial must mention the current-period button');
 check(/week start/i.test(app) && /currency/i.test(app), 'tutorial must list configurable defaults');
+check(app.includes('Repeat every ${repeatUnit}'), 'repeat label must follow the active period');
+check(app.includes('freq: repeatUnit'), 'recurring entries must store weekly or monthly frequency');
+check(app.includes('class="switch"'), 'repeat control must use the custom switch');
 
 const css = read('styles.css');
 check(css.includes('.theme-name{') && css.includes('.swatches i{'), 'theme picker styles are missing');
 check(css.includes('.tut-step{') && css.includes('#helpdlg details{'), 'tutorial/help styles are missing');
 check(css.includes('.settings-actions{position:sticky'), 'settings actions must stay visible');
+check(css.includes('.switch .track::after{'), 'repeat switch styles are missing');
 
 if (problems.length) {
   console.error('Checks failed:');

@@ -24,7 +24,7 @@ Then use the browser's "Install app" option if available. A **Weekly / Monthly**
 - **Monthly view** uses calendar months. **Weekly view** groups expenses into 7-day periods.
 - The week start day is configurable in Settings (**Sunday** by default — pick your payday if it is always the same weekday).
 - Navigation (‹ / ›), the period picker, History, category drill-down, CSV export, insights and the daily-pace hint all follow the selected period.
-- Recurring entries are still monthly; weekly recurring entries are not part of this version.
+- Recurring entries follow the active view: weekly in Weekly view and monthly in Monthly view. Deleting one generated entry skips only that date or month, not the whole series.
 
 ## Pay, allocations and unallocated money
 
@@ -71,5 +71,5 @@ When you change `index.html`, `app.js`, `core.js`, `themes.js`, `styles.css`, th
 
 - No server-side sync; use Export/Import (merge) to move between devices.
 - Weekly limit targets derived from monthly are approximate (÷ 4.33); they are suggestions, not the budget.
-- Recurring entries are monthly only.
+- Recurring entries are materialized locally as you open periods; they are not a server-side schedule.
 - Browser storage can be evicted; `navigator.storage.persist()` is requested but best-effort.

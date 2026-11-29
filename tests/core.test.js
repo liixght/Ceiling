@@ -266,6 +266,29 @@ test('materialize fills months once and honours skips', () => {
   assert.equal(second.changed, false);
 });
 
+test('normalize stores weekly recurrence frequency and start date', () => {
+  const s = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 0 }],
+    recurring: [{ id: 'r', cat: 'a', amt: 5, freq: 'week', day: 29, startMonth: '2026-11', startDate: '2026-11-29' }]
+  });
+  assert.equal(s.recurring[0].freq, 'week');
+  assert.equal(s.recurring[0].startDate, '2026-11-29');
+  const legacy = normalize({ ...s, recurring: [{ id: 'm', cat: 'a', amt: 5, day: 31, startMonth: '2026-02' }] });
+  assert.equal(legacy.recurring[0].freq, 'month');
+  assert.equal(legacy.recurring[0].startDate, '2026-02-28');
+});
+
+test('materialize creates weekly entries and skips individual dates', () => {
+  const base = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 0 }],
+    recurring: [{ id: 'r', cat: 'a', amt: 5, freq: 'week', day: 29, startMonth: '2026-11', startDate: '2026-11-29' }],
+    recurringSkips: { r: ['2026-12-06'] }
+  });
+  const first = materialize(base, '2026-12', '2026-12-20');
+  assert.deepEqual(first.state.expenses.map(e => e.date), ['2026-11-29', '2026-12-13', '2026-12-20']);
+  assert.equal(materialize(first.state, '2026-12', '2026-12-20').changed, false);
+});
+
 test('insights pick top category and month delta', () => {
   const ex = [{ cat: 'a', amt: 10 }, { cat: 'b', amt: 4 }];
   const prev = [{ amt: 7 }];

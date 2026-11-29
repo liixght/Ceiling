@@ -1,5 +1,5 @@
 import {
-  KEY, uid, ym, todayStr, num, round2, validDate, parseAmount, parseLimit, defaults, normalize,
+  KEY, uid, ym, todayStr, addDays, num, round2, validDate, parseAmount, parseLimit, defaults, normalize,
   catName, limitFor, sum, byCategory, status, shiftMonth, dateInMonth,
   daysLeft, materialize, insights, csvFor, exportEnvelope, parseBackup, mergeStates,
   monthlyToWeekly, weekStartFor, shiftPeriod, expensesForPeriod,
@@ -248,7 +248,8 @@ function listHTML(ex, isCategory) {
       last = e.date;
       out += `<p class="day">${new Date(`${e.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</p>`;
     }
-    const repeat = e.recurringId ? '<small>Repeats monthly</small>' : '';
+    const rec = e.recurringId ? state.recurring.find(r => r.id === e.recurringId) : null;
+    const repeat = rec ? `<small>Repeats ${rec.freq === 'week' ? 'weekly' : 'monthly'}</small>` : '';
     out += `<button class="item" data-id="${esc(e.id)}"><span>${esc(catName(state, e.cat))}${e.note ? `<small>${esc(e.note)}</small>` : ''}${repeat}</span><b class="${e.type === 'refund' ? 'refund' : ''}">${fmtSigned(e)}</b></button>`;
   }
   if (items.length > shown.length) out += `<button class="more" id="more">Show ${Math.min(30, items.length - shown.length)} more of ${items.length}</button>`;
@@ -261,11 +262,17 @@ function ensureMonth(month) {
   if (r.changed && persist(r.state)) state = r.state;
 }
 
+function ensureWeek(week) {
+  const r = materialize(state, week.slice(0, 7), addDays(week, 6));
+  if (r.changed && persist(r.state)) state = r.state;
+}
+
 function openExpense(id, preCat) {
   const e = id ? state.expenses.find(x => x.id === id) : null;
   const cat = e ? e.cat : (preCat === undefined || preCat === null ? (state.categories[0] || {}).id || '' : preCat === '__none__' ? '' : preCat);
   const date = e ? e.date : defaultDateForPeriod(view, period, state.weekStart);
   const type = e?.type === 'refund' ? 'refund' : 'expense';
+  const repeatUnit = view === 'week' ? 'week' : 'month';
   dlg.innerHTML = `<form id="f" autocomplete="off">
     <h2 id="dlg-title">${e ? 'Edit expense' : 'Add expense'}</h2>
     <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Amount" inputmode="decimal" placeholder="0" required value="${e ? esc(String(e.amt)) : ''}"></label>
@@ -280,7 +287,7 @@ function openExpense(id, preCat) {
     </div>
     <input name="note" placeholder="Note (optional)" maxlength="80" aria-label="Note" value="${esc(e?.note || '')}">
     <input name="date" type="date" aria-label="Date" required value="${esc(date)}">
-    ${e ? '' : '<label class="field"><span>Repeat every month from this date</span><input name="repeat" type="checkbox"></label>'}
+    ${e ? '' : `<label class="switch-row"><span>Repeat every ${repeatUnit} from this date</span><span class="switch"><input name="repeat" type="checkbox" role="switch"><span class="track"></span></span></label>`}
     <div class="actions">
       ${e ? '<button type="button" class="danger" id="del">Delete</button>' : ''}
       <button type="button" class="ghost" id="cancel">Cancel</button>
@@ -294,7 +301,9 @@ function openExpense(id, preCat) {
     if (!confirm('Delete this expense?')) return;
     const next = { ...state, expenses: state.expenses.filter(x => x.id !== e.id) };
     if (e.recurringId) {
-      next.recurringSkips = { ...state.recurringSkips, [e.recurringId]: [...(state.recurringSkips[e.recurringId] || []), e.date.slice(0, 7)] };
+      const rec = state.recurring.find(r => r.id === e.recurringId);
+      const skip = rec?.freq === 'week' ? e.date : e.date.slice(0, 7);
+      next.recurringSkips = { ...state.recurringSkips, [e.recurringId]: [...new Set([...(state.recurringSkips[e.recurringId] || []), skip])] };
     }
     if (commit(next, 'Expense deleted')) closeDlg();
   };
@@ -323,9 +332,13 @@ function openExpense(id, preCat) {
     } else {
       const next = { ...state, expenses: [...state.expenses, { id: uid(), ...rec }] };
       if (d.get('repeat')) {
-        next.recurring = [...state.recurring, { id: uid(), cat: rec.cat, amt: rec.amt, note: rec.note, day: Number(dateValue.slice(8, 10)), startMonth: dateValue.slice(0, 7) }];
+        next.recurring = [...state.recurring, {
+          id: uid(), cat: rec.cat, amt: rec.amt, note: rec.note,
+          freq: repeatUnit, day: Number(dateValue.slice(8, 10)),
+          startMonth: dateValue.slice(0, 7), startDate: dateValue
+        }];
       }
-      if (commit(next, d.get('repeat') ? 'Added — repeats monthly' : 'Expense added')) closeDlg();
+      if (commit(next, d.get('repeat') ? `Added — repeats ${repeatUnit}ly` : 'Expense added')) closeDlg();
     }
   };
   dlg.showModal();
@@ -347,6 +360,7 @@ function openPeriodPicker() {
     if (isWeek) {
       if (!validDate(value)) { $('#err').textContent = 'Enter a valid date.'; return; }
       view = weekStartFor(value, state.weekStart);
+      ensureWeek(view);
     } else {
       if (!/^\d{4}-\d{2}$/.test(value)) { $('#err').textContent = 'Use YYYY-MM.'; return; }
       view = value;
@@ -521,7 +535,12 @@ function openSettings() {
       ${draft.period === 'week' ? '<button type="button" class="ghost" id="reset-weekly">Derive weekly limits from monthly ÷ 4.33</button>' : ''}
       <label class="field"><span>Default: roll unused budget into next ${draft.period} (you can still choose Invest in each period)</span><input name="rollover" type="checkbox" ${draft.rollover ? 'checked' : ''}></label>
       <h3>Recurring</h3>
-      ${state.recurring.length ? state.recurring.map(r => `<div class="listrow"><span>${esc(catName(state, r.cat))} · ${fmt(r.amt)} · day ${r.day}</span><button type="button" data-delrec="${esc(r.id)}" aria-label="Remove recurring entry">&times;</button></div>`).join('') : '<p class="note">Tick “Repeat every month” when adding an expense.</p>'}
+      ${state.recurring.length ? state.recurring.map(r => {
+        const when = r.freq === 'week'
+          ? `weekly on ${new Date(`${r.startDate}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long' })}`
+          : `monthly on day ${r.day}`;
+        return `<div class="listrow"><span>${esc(catName(state, r.cat))} · ${fmt(r.amt)} · ${when}</span><button type="button" data-delrec="${esc(r.id)}" aria-label="Remove recurring entry">&times;</button></div>`;
+      }).join('') : '<p class="note">Use the repeat switch when adding an expense.</p>'}
       <h3>Guide</h3>
       <div class="actions" style="margin-top:0;justify-content:flex-start">
         <button type="button" class="ghost" id="replay-tut">Replay tutorial</button>
@@ -703,7 +722,7 @@ function openHelp() {
   dlg.innerHTML = `<form id="helpdlg" autocomplete="off">
     <h2 id="dlg-title">Help</h2>
     <p class="note">Anything not in the quick tutorial is here.</p>
-    <details open><summary>Logging expenses</summary><p>Tap <b>+ Add expense</b> to log one. Tap any row in History to edit or delete it. Mark a refund to subtract it; tick “Repeat every month” for a standing monthly entry.</p></details>
+    <details open><summary>Logging expenses</summary><p>Tap <b>+ Add expense</b> to log one. Tap any row in History to edit or delete it. Mark a refund to subtract it; use the repeat switch for a standing entry. It repeats weekly in Weekly view and monthly in Monthly view.</p></details>
     <details><summary>Browsing</summary><p>The <b>History</b> tab lists entries. Search filters notes and category names. Tap a category on the budget screen to drill into it; use <b>Show more</b> for older entries.</p></details>
     <details><summary>Reading the numbers</summary><p>The hero shows pay plus any rollover, daily pace and the change from the previous period. The donut shows actual spend by category, with refunds netted out and percentages in the legend.</p></details>
     <details><summary>Weeks and months</summary><p>Week start is set in Settings (Sunday by default). A week that crosses a month boundary counts toward the month containing its start date. Weekly limits derived from monthly limits use ÷ 4.33 as a target, not a rule.</p></details>
@@ -795,15 +814,15 @@ document.querySelectorAll('[data-period]').forEach(b => b.onclick = () => {
   period = next;
   view = views[period] || (period === 'week' ? weekStartFor(todayStr(), state.weekStart) : ym(new Date()));
   activeCat = null; historyLimit = 30;
-  if (period === 'month') ensureMonth(view);
+  if (period === 'month') ensureMonth(view); else ensureWeek(view);
   render();
 });
 $('#add').onclick = () => openExpense();
 $('#gear').onclick = openSettings;
 $('#month').onclick = openPeriodPicker;
-$('#prev').onclick = () => { view = shiftPeriod(view, -1, period, state.weekStart); if (period === 'month') ensureMonth(view); historyLimit = 30; render(); };
-$('#next').onclick = () => { view = shiftPeriod(view, 1, period, state.weekStart); if (period === 'month') ensureMonth(view); historyLimit = 30; render(); };
-$('#today').onclick = () => { view = period === 'week' ? weekStartFor(todayStr(), state.weekStart) : ym(new Date()); render(); };
+$('#prev').onclick = () => { view = shiftPeriod(view, -1, period, state.weekStart); if (period === 'month') ensureMonth(view); else ensureWeek(view); historyLimit = 30; render(); };
+$('#next').onclick = () => { view = shiftPeriod(view, 1, period, state.weekStart); if (period === 'month') ensureMonth(view); else ensureWeek(view); historyLimit = 30; render(); };
+$('#today').onclick = () => { view = period === 'week' ? weekStartFor(todayStr(), state.weekStart) : ym(new Date()); if (period === 'month') ensureMonth(view); else ensureWeek(view); render(); };
 dlg.addEventListener('click', e => { if (e.target === dlg) closeDlg(); });
 
 window.addEventListener('beforeinstallprompt', e => {
@@ -834,6 +853,7 @@ if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 
 applyTheme(document.documentElement, state.theme);
 ensureMonth(ym(new Date()));
+ensureWeek(weekStartFor(todayStr(), state.weekStart));
 render();
 if (!state.tutorialDone) openTutorial();
 else if (new URLSearchParams(location.search).get('action') === 'add') openExpense();

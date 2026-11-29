@@ -241,11 +241,13 @@ export function normalize(raw) {
     const id = safeId(previous, recIds, 'r');
     if (previous) recMap.set(previous, id);
     const startMonth = /^\d{4}-\d{2}$/.test(String(r?.startMonth ?? '')) ? String(r.startMonth) : ym(new Date());
+    const day = Math.min(31, Math.max(1, Math.round(num(r?.day, 1))));
+    const freq = r?.freq === 'week' ? 'week' : 'month';
+    const startDate = validDate(r?.startDate) ? String(r.startDate) : dateInMonth(startMonth, day);
     out.recurring.push({
       id, cat: mappedCat(r?.cat), amt,
       note: String(r?.note ?? '').trim().slice(0, 80),
-      day: Math.min(31, Math.max(1, Math.round(num(r?.day, 1)))),
-      startMonth
+      freq, day, startMonth, startDate
     });
   }
 
@@ -283,7 +285,7 @@ export function normalize(raw) {
     for (const [rid, months] of Object.entries(raw.recurringSkips)) {
       const id = recMap.get(rid) || (recIds.has(rid) ? rid : null);
       if (!id || !Array.isArray(months)) continue;
-      out.recurringSkips[id] = [...new Set(months.filter(m => /^\d{4}-\d{2}$/.test(m)))];
+      out.recurringSkips[id] = [...new Set(months.filter(m => /^\d{4}-\d{2}(-\d{2})?$/.test(m)))];
     }
   }
 
@@ -402,18 +404,32 @@ export function daysLeft(key, now = new Date(), period = 'month', weekStart = 0)
   return new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
 }
 
-// Fill in monthly recurring entries up to (and including) `throughMonth`.
-export function materialize(state, throughMonth = ym(new Date())) {
+// Fill in monthly and weekly recurring entries up to `throughMonth`/`throughDate`.
+export function materialize(state, throughMonth = ym(new Date()), throughDate = null) {
   if (!/^\d{4}-\d{2}$/.test(throughMonth)) return { state, changed: false };
-  const seen = new Set(state.expenses.filter(e => e.recurringId).map(e => `${e.recurringId}|${e.date.slice(0, 7)}`));
+  const end = validDate(throughDate) ? String(throughDate) : dateInMonth(throughMonth, 31);
+  const seen = new Set(state.expenses.filter(e => e.recurringId).map(e => `${e.recurringId}|${e.date}`));
   const added = [];
   for (const r of state.recurring) {
+    const skips = state.recurringSkips[r.id] || [];
+    if (r.freq === 'week') {
+      const start = validDate(r.startDate) ? r.startDate : dateInMonth(r.startMonth, r.day);
+      if (start > end) continue;
+      for (let date = start, i = 0; date <= end && i < 520; i++, date = addDays(date, 7)) {
+        const key = `${r.id}|${date}`;
+        if (seen.has(key) || skips.includes(date)) continue;
+        added.push({ id: uid(), cat: r.cat, amt: r.amt, note: r.note, date, type: 'expense', recurringId: r.id });
+        seen.add(key);
+      }
+      continue;
+    }
     if (r.startMonth > throughMonth) continue;
     let month = r.startMonth;
     for (let i = 0; month <= throughMonth && i < 120; i++, month = shiftMonth(month, 1)) {
-      const key = `${r.id}|${month}`;
-      if (seen.has(key) || (state.recurringSkips[r.id] || []).includes(month)) continue;
-      added.push({ id: uid(), cat: r.cat, amt: r.amt, note: r.note, date: dateInMonth(month, r.day), type: 'expense', recurringId: r.id });
+      const date = dateInMonth(month, r.day);
+      const key = `${r.id}|${date}`;
+      if (seen.has(key) || skips.includes(month) || skips.includes(date)) continue;
+      added.push({ id: uid(), cat: r.cat, amt: r.amt, note: r.note, date, type: 'expense', recurringId: r.id });
       seen.add(key);
     }
   }
