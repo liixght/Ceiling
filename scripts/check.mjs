@@ -1,0 +1,42 @@
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = name => readFileSync(path.join(root, name), 'utf8');
+const problems = [];
+const check = (ok, message) => { if (!ok) problems.push(message); };
+
+const manifest = JSON.parse(read('manifest.webmanifest'));
+check(manifest.name === 'Ceiling', 'manifest name must be Ceiling');
+check(manifest.start_url === './index.html', 'manifest start_url must be ./index.html');
+check(manifest.display === 'standalone', 'manifest display must be standalone');
+check(Array.isArray(manifest.icons) && manifest.icons.length >= 2, 'manifest needs at least two icons');
+for (const icon of manifest.icons || []) check(existsSync(path.join(root, icon.src)), `missing icon: ${icon.src}`);
+
+const sw = read('sw.js');
+const assetsBlock = sw.match(/const\s+ASSETS\s*=\s*\[([^\]]*)\]/)?.[1] || '';
+const assets = [...assetsBlock.matchAll(/'([^']+)'/g)].map(m => m[1]);
+check(assets.length >= 5, 'service worker ASSETS list looks empty');
+for (const asset of assets) {
+  const file = asset === './' ? 'index.html' : asset.replace(/^\.\//, '');
+  check(existsSync(path.join(root, file)), `service worker caches missing asset: ${asset}`);
+}
+check(/ceiling-v\d+/.test(sw), 'service worker cache name must be versioned');
+check(sw.includes('SKIP_WAITING'), 'service worker must handle update messages');
+
+const html = read('index.html');
+check(html.includes('<script type="module" src="app.js"></script>'), 'index.html must load app.js as a module');
+check(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'index.html should not contain inline scripts');
+check(html.includes('data-period="week"') && html.includes('data-period="month"'), 'period switch is missing from the shell');
+
+const pkg = JSON.parse(read('package.json'));
+check(pkg.scripts?.test === 'node --test', 'package.json needs the test script');
+check(pkg.scripts?.check === 'node scripts/check.mjs', 'package.json needs the check script');
+
+if (problems.length) {
+  console.error('Checks failed:');
+  for (const problem of problems) console.error(`- ${problem}`);
+  process.exit(1);
+}
+console.log(`Checks passed (${assets.length} cached assets, ${manifest.icons.length} icons).`);
