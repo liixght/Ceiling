@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.1
+
+- Fixed the missing theme-picker, tutorial and help stylesheet rules; theme buttons now stack their labels and show all color swatches.
+- Bumped the service-worker cache to `ceiling-v8`.
+
 ## 3.1.0
 
 - Added four data-defined themes with swatch buttons and live preview; chart colors follow the active theme.

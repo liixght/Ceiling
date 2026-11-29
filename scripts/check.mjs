@@ -55,6 +55,10 @@ check(app.includes('function openTutorial') && app.includes('function openHelp')
 check(app.includes('◎ button'), 'tutorial must mention the current-period button');
 check(/week start/i.test(app) && /currency/i.test(app), 'tutorial must list configurable defaults');
 
+const css = read('styles.css');
+check(css.includes('.theme-name{') && css.includes('.swatches i{'), 'theme picker styles are missing');
+check(css.includes('.tut-step{') && css.includes('#helpdlg details{'), 'tutorial/help styles are missing');
+
 if (problems.length) {
   console.error('Checks failed:');
   for (const problem of problems) console.error(`- ${problem}`);
