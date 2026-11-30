@@ -85,7 +85,7 @@ export function parseAmount(raw) {
 }
 export function parseLimit(raw) {
   const s = String(raw ?? '').trim().replace(/,/g, '');
-  if (s === '') return 0;
+  if (s === '') return null;
   if (!DECIMAL.test(s)) return null;
   const n = Number(s);
   return Number.isFinite(n) && n >= 0 ? round2(n) : null;
@@ -101,20 +101,20 @@ const safeId = (value, used, prefix) => {
 
 export function defaults() {
   const categories = [
-    { id: 'food', name: 'Food', limit: 0 },
-    { id: 'transport', name: 'Transport', limit: 0 },
-    { id: 'fun', name: 'Entertainment', limit: 0 },
-    { id: 'data', name: 'Data and airtime', limit: 0 },
-    { id: 'other', name: 'Other', limit: 0 }
+    { id: 'food', name: 'Food', limit: null },
+    { id: 'transport', name: 'Transport', limit: null },
+    { id: 'fun', name: 'Entertainment', limit: null },
+    { id: 'data', name: 'Data and airtime', limit: null },
+    { id: 'other', name: 'Other', limit: null }
   ];
   return {
     app: APP, v: SCHEMA, currency: '₦',
     categories,
     period: 'week', weekStart: 0,
     theme: DEFAULT_THEME, tutorialDone: false,
-    weeklyLimits: Object.fromEntries(categories.map(c => [c.id, 0])),
+    weeklyLimits: Object.fromEntries(categories.map(c => [c.id, null])),
     weekOverrides: {},
-    income: { weeklyDefault: 0, monthlyDefault: 0, weekly: {}, monthly: {} },
+    income: { weeklyDefault: null, monthlyDefault: null, weekly: {}, monthly: {} },
     allocations: { week: {}, month: {} },
     remainders: {},
     plans: {},
@@ -135,7 +135,7 @@ export function normalize(raw) {
   out.theme = THEME_IDS.includes(raw.theme) ? raw.theme : out.theme;
   out.tutorialDone = raw.tutorialDone === true;
 
-  const limitOrZero = value => { const parsed = parseLimit(value); return parsed === null ? 0 : parsed; };
+  const limitOrNull = value => { const parsed = parseLimit(value); return parsed === null ? null : parsed; };
   const moneyMap = (source, validKey) => {
     const clean = {};
     if (source && typeof source === 'object' && !Array.isArray(source)) {
@@ -149,8 +149,8 @@ export function normalize(raw) {
   };
   const rawIncome = raw.income && typeof raw.income === 'object' ? raw.income : {};
   out.income = {
-    weeklyDefault: limitOrZero(rawIncome.weeklyDefault),
-    monthlyDefault: limitOrZero(rawIncome.monthlyDefault),
+    weeklyDefault: limitOrNull(rawIncome.weeklyDefault),
+    monthlyDefault: limitOrNull(rawIncome.monthlyDefault),
     weekly: moneyMap(rawIncome.weekly, key => validDate(key)),
     monthly: moneyMap(rawIncome.monthly, key => /^\d{4}-\d{2}$/.test(key))
   };
@@ -165,19 +165,19 @@ export function normalize(raw) {
     const id = safeId(previous, catIds, 'c');
     if (previous) catMap.set(previous, id);
     const limit = parseLimit(c?.limit);
-    out.categories.push({ id, name, limit: limit === null ? 0 : limit });
+    out.categories.push({ id, name, limit });
   }
   const mappedCat = id => {
     const s = String(id ?? '');
     return catMap.has(s) ? catMap.get(s) : (catIds.has(s) ? s : '');
   };
 
-  out.weeklyLimits = Object.fromEntries(out.categories.map(c => [c.id, 0]));
+  out.weeklyLimits = Object.fromEntries(out.categories.map(c => [c.id, null]));
   if (raw.weeklyLimits && typeof raw.weeklyLimits === 'object' && !Array.isArray(raw.weeklyLimits)) {
     for (const [cid, value] of Object.entries(raw.weeklyLimits)) {
       const id = mappedCat(cid);
       const limit = parseLimit(value);
-      if (id && limit !== null && has(out.weeklyLimits, id)) out.weeklyLimits[id] = limit;
+      if (id && has(out.weeklyLimits, id)) out.weeklyLimits[id] = limit;
     }
   }
   out.weekOverrides = {};
@@ -338,7 +338,9 @@ export function limitFor(state, catId, key, period = 'month', weekStart = 0) {
   if (period === 'week') {
     const row = state.weekOverrides?.[key];
     if (row && has(row, catId)) return num(row[catId]);
-    return state.weeklyLimits && has(state.weeklyLimits, catId) ? num(state.weeklyLimits[catId]) : 0;
+    if (!state.weeklyLimits || !has(state.weeklyLimits, catId)) return null;
+    const value = state.weeklyLimits[catId];
+    return value === null || value === undefined ? null : num(value);
   }
   const row = state.monthLimits?.[key];
   if (row && has(row, catId)) return num(row[catId]);
@@ -380,6 +382,9 @@ export function allocationFor(state, catId, key, period = 'month') {
   const row = state.allocations?.[period]?.[key];
   return row && has(row, catId) ? round2(num(row[catId])) : 0;
 }
+export const hasAllocation = (state, catId, key, period = 'month') =>
+  !!state.allocations?.[period]?.[key] && has(state.allocations[period][key], catId) &&
+  state.allocations[period][key][catId] !== null && state.allocations[period][key][catId] !== undefined;
 export const allocatedFor = (state, key, period = 'month', categories = state.categories) =>
   round2(categories.reduce((total, c) => total + allocationFor(state, c.id, key, period), 0));
 

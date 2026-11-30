@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.5.0
+
+- Removed all checkboxes; toggles use themed `<button role="switch">` sliders, including repeat, rollover, as-default, and plan mode.
+- Category rows are full-width buttons; removed per-category `+` quick-add. Category clicks open a non-full-screen Settings-style dialog.
+- Category dialog shows name, week switcher, editable allocated amount, `Allocated / Planned / Spent / Left`, plan slider, and quick-add only in manual mode; no duplicated history.
+- Removed `tab="category"`; global History remains separate.
+- Restructured planning sheet with `fieldset` per day, `<legend>`, bordered item cards, visible separators, roomy forms, 44px+ targets.
+- Locked planned dates to the selected day; `Mark planned expense` prefills matching date and allows editing actual amount only; added a mismatch guard.
+- Unset optional money is `null`, displays `Not Set (-)`, forms are empty with `Not set`; explicit `0` is distinct; app budget shows `0`.
+- Mobile-first iPhone 12 / iPhone 14 Pro layout: safe areas, `dvh`, no horizontal overflow, 16px inputs, touch sizing, standalone PWA preserved.
+- Bumped the service-worker cache to `ceiling-v12`.
+
 ## 3.4.0
 
 - Added weekly per-category planning. **Weekly** is the default view and comes first; saved view choices are preserved.

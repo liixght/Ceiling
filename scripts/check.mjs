@@ -31,8 +31,11 @@ check(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'index.html should not contai
 check(html.includes('data-period="week"') && html.includes('data-period="month"'), 'period switch is missing from the shell');
 check(html.indexOf('data-period="week"') < html.indexOf('data-period="month"'), 'weekly period must come first');
 check(html.includes('id="markdlg"'), 'mark-planned confirmation dialog is missing');
+check(!html.includes('type="checkbox"'), 'index must not contain checkboxes');
 
 const app = read('app.js');
+check(!app.includes('type="checkbox"') && !app.includes('type=checkbox'), 'app must not contain checkboxes');
+check(!app.includes('role="checkbox"'), 'app must not use checkbox role');
 check(!/income\[period\]/.test(app), 'pay dialog must use weekly/monthly income keys, not week/month');
 check(!/r\.dataset\.id, amount/.test(app), 'allocation rows expose id directly, not via dataset');
 check(/delete income\[incomeKey\]\[view\]/.test(app), 'clearing pay must use the mapped income key');
@@ -66,18 +69,28 @@ const core = read('core.js');
 check(!app.includes('4.33') && !core.includes('4.33'), 'weekly limits must not be auto-derived with ÷4.33');
 check(!app.includes('monthlyToWeekly') && !core.includes('monthlyToWeekly'), 'monthly-to-weekly derivation must be removed');
 check(core.includes("period: 'week'") && core.includes('plans: {}'), 'weekly default and plan store are missing');
-check(app.includes('function planHTML') && app.includes('data-plan-on'), 'weekly category planner is missing');
+check(core.includes('weeklyDefault: null') && core.includes('limit: null'), 'unset optional money must use null');
+check(app.includes('function planHTML') && app.includes('function openCategoryDialog'), 'weekly category planner is missing');
 check(app.includes('Mark planned expense') && app.includes('openMarkPlan'), 'mark-planned flow is missing');
 check(app.includes('Log something else') && app.includes('Copy last week'), 'unplanned and copy-week planning actions are missing');
 check(app.includes('Unbought planned items will be deleted'), 'switch-to-manual warning is missing');
 check(app.includes('Weekly planning'), 'help must document weekly planning');
+check(app.includes('NOT_SET') && app.includes('Not Set (-)'), 'not-set display is missing');
+check(app.includes('role="switch"'), 'custom sliders are missing');
+check(!app.includes('data-addcat') && !app.includes('row-add'), 'category quick-add plus button must be removed');
+check(!app.includes('tab=\'category\''), 'category history tab must be removed');
+check(app.includes('type="hidden" name="repeat"'), 'repeat switch must not use a checkbox');
 
 const css = read('styles.css');
 check(css.includes('.theme-name{') && css.includes('.swatches i{'), 'theme picker styles are missing');
 check(css.includes('.tut-step{') && css.includes('#helpdlg details{'), 'tutorial/help styles are missing');
 check(css.includes('.settings-actions{position:sticky'), 'settings actions must stay visible');
 check(css.includes('.switch .track::after{'), 'repeat switch styles are missing');
-check(css.includes('.plan-summary{') && css.includes('.plan-days{'), 'weekly planner styles are missing');
+check(css.includes('.plan-summary{') || css.includes('.plan-days{'), 'weekly planner styles are missing');
+check(css.includes('fieldset.plan-day') && css.includes('.plan-day'), 'structured planning sheet styles are missing');
+check(!css.includes('input[type=checkbox]') && !css.includes('accent-color'), 'checkbox styles must be removed');
+check(css.includes('safe-area-inset') && css.includes('100dvh') || css.includes('92dvh'), 'mobile PWA safe-area sizing is missing');
+check(css.includes('min-height:44px') || css.includes('min-height:44'), 'touch targets are missing');
 
 if (problems.length) {
   console.error('Checks failed:');

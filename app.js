@@ -6,7 +6,7 @@ import {
   periodLabel, defaultDateForPeriod, isWeekStart, payFor, carryIn, periodBudget, allocatedFor,
   allocationFor, unallocatedFor, decideRemainder, remainderDecision,
   planFor, planIsActive, planItemsFor, plannedFor, plannedForMonth, planItemsForPeriod,
-  planItemById, dailyPlanMax
+  planItemById, dailyPlanMax, hasAllocation
 } from './core.js';
 import { THEMES, themeById, applyTheme, themeSwatches } from './themes.js';
 
@@ -31,9 +31,12 @@ let updateWorker = null;
 const dlg = $('#sheet');
 const markDlg = $('#markdlg');
 const closeDlg = () => dlg.close();
-const fmt = n => `${esc(state.currency)}${round2(n).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
-const fmtAbs = n => `${esc(state.currency)}${round2(Math.abs(n)).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
+const NOT_SET = 'Not Set (-)';
+const fmt = n => n === null || n === undefined || n === '' ? NOT_SET : `${esc(state.currency)}${round2(n).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
+const fmtAbs = n => n === null || n === undefined || n === '' ? NOT_SET : `${esc(state.currency)}${round2(Math.abs(n)).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const fmtSigned = e => `${e.type === 'refund' ? '+' : ''}${fmtAbs(e.amt)}`;
+const fmtOptional = (value, set) => set ? fmt(value) : NOT_SET;
+const hasOwn = (obj, key) => !!obj && Object.prototype.hasOwnProperty.call(obj, key);
 
 function syncStateView() {
   period = state.period;
@@ -150,11 +153,11 @@ function render() {
   $('#search').placeholder = `Search notes or categories in this ${period}`;
   document.querySelectorAll('[data-period]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.period === period)));
   const ex = expensesForPeriod(state.expenses, view, period, state.weekStart);
-  const listView = tab === 'history' || tab === 'category';
+  const listView = tab === 'history';
   $('#searchbar').classList.toggle('on', listView);
-  $('#app').innerHTML = tab === 'budget' ? budgetHTML(ex) : listHTML(ex, tab === 'category');
+  $('#app').innerHTML = tab === 'budget' ? budgetHTML(ex) : listHTML(ex);
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
-  $('#app').setAttribute('aria-label', tab === 'budget' ? `${period} budget` : tab === 'history' ? 'Expense history' : `Expenses in ${catName(state, activeCat)}`);
+  $('#app').setAttribute('aria-label', tab === 'budget' ? `${period} budget` : 'Expense history');
   renderBanner();
 }
 
@@ -222,12 +225,10 @@ function budgetHTML(ex) {
         ? `<p class="meta">${fmt(s)} spent · ${fmt(monthPlanned)} planned this month</p>`
         : lim > 0 ? `<p class="meta">${fmt(s)} of ${fmt(lim)} allocated</p>` : '';
     return `<div class="row"><button class="row-main" data-cat="${esc(c.id)}"><div class="top"><span class="name">${esc(c.name)} ${plannedBadge}</span>${right}</div>
-      ${lim > 0 ? `<div class="bar"><i class="${st}" style="width:${width}%"></i></div>` : ''}${meta}</button>
-      <button class="row-add" data-addcat="${esc(c.id)}" aria-label="Add ${esc(c.name)} expense">+</button></div>`;
+      ${lim > 0 ? `<div class="bar"><i class="${st}" style="width:${width}%"></i></div>` : ''}${meta}</button></div>`;
   }).join('');
   const orphan = ex.filter(e => !state.categories.some(c => c.id === e.cat));
-  const orph = orphan.length ? `<div class="row"><button class="row-main" data-cat="__none__"><div class="top"><span class="name">Uncategorised</span><span class="left">${fmt(sum(orphan))}</span></div></button>
-    <button class="row-add" data-addcat="" aria-label="Add uncategorised expense">+</button></div>` : '';
+  const orph = orphan.length ? `<div class="row"><button class="row-main" data-cat="__none__"><div class="top"><span class="name">Uncategorised</span><span class="left">${fmt(sum(orphan))}</span></div></button></div>` : '';
   const none = state.categories.length ? '' : '<p class="empty">No categories yet. Open settings to add some.</p>';
   return hero + unallocCard + pieHTML(ex, by) + rows + orph + none;
 }
@@ -251,23 +252,18 @@ function pieHTML(ex, by) {
     <ul class="legend">${legend}</ul></section>`;
 }
 
-function listHTML(ex, isCategory) {
+function listHTML(ex) {
   let items = ex;
-  if (isCategory) {
-    items = items.filter(e => activeCat === '' ? !state.categories.some(c => c.id === e.cat) : e.cat === activeCat);
-  }
   const q = search.trim().toLowerCase();
   if (q) items = items.filter(e => `${catName(state, e.cat)} ${e.note || ''} ${fmt(e.amt)} ${e.type === 'refund' ? 'refund' : ''}`.toLowerCase().includes(q));
   let plannedItems = planItemsForPeriod(state, view, period, state.weekStart)
     .filter(item => item.status !== 'bought')
     .map(item => ({ ...item, kind: 'plan', note: item.name, amt: item.amt }));
-  if (isCategory) plannedItems = plannedItems.filter(item => activeCat === '' ? false : item.cat === activeCat);
   if (q) plannedItems = plannedItems.filter(item => `${catName(state, item.cat)} ${item.name} ${fmt(item.amt)}`.toLowerCase().includes(q));
   const entries = [...items.map(e => ({ ...e, kind: 'expense' })), ...plannedItems]
     .reverse()
     .sort((a, b) => b.date.localeCompare(a.date));
   const shown = entries.slice(0, historyLimit);
-  const head = isCategory ? `<div class="viewhead"><button class="icon" id="back" aria-label="Back to budget">&#8249;</button><h2>${esc(activeCat === '' ? 'Uncategorised' : catName(state, activeCat))}</h2></div>` : '';
   let out = '';
   let last = '';
   for (const e of shown) {
@@ -284,8 +280,8 @@ function listHTML(ex, isCategory) {
     out += `<button class="item" data-id="${esc(e.id)}"><span>${esc(catName(state, e.cat))}${e.note ? `<small>${esc(e.note)}</small>` : ''}${repeat}</span><b class="${e.type === 'refund' ? 'refund' : ''}">${fmtSigned(e)}</b></button>`;
   }
   if (entries.length > shown.length) out += `<button class="more" id="more">Show ${Math.min(30, entries.length - shown.length)} more of ${entries.length}</button>`;
-  if (!entries.length) out = `<p class="empty">${q ? 'No matching expenses or plans.' : isCategory ? `Nothing logged or planned here this ${period}.` : `Nothing logged or planned this ${period}. Tap Add expense to log your first one.`}</p>`;
-  return head + (isCategory ? planHTML(activeCat, ex) : '') + out;
+  if (!entries.length) out = `<p class="empty">${q ? 'No matching expenses or plans.' : `Nothing logged or planned this ${period}. Tap Add expense to log your first one.`}</p>`;
+  return out;
 }
 
 function ensureMonth(month) {
@@ -303,38 +299,24 @@ function formatDayLabel(dateStr) {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-function planHTML(catId, ex) {
-  if (period !== 'week' || !catId) return '';
-  const week = view;
+function planHTML(catId, ex, week) {
+  if (!catId) return '';
   const plan = planFor(state, week, catId);
   const active = plan?.active === true;
+  if (!active) return '';
   const items = plan?.items || [];
   const allocation = allocationFor(state, catId, week, 'week');
   const spent = sum(ex.filter(e => e.cat === catId));
   const planned = plannedFor(state, week, catId);
-  const left = round2(allocation - planned - spent);
   const max = dailyPlanMax(state, week, catId, allocation);
   const previous = shiftPeriod(week, -1, 'week', state.weekStart);
-  const canCopy = active && !items.length && planItemsFor(state, previous, catId).length > 0;
-  const summary = `<div class="plan-summary">
-      <span><b>${fmt(allocation)}</b> allocated</span>
-      <span><b>${fmt(planned)}</b> planned</span>
-      <span><b>${fmt(spent)}</b> spent</span>
-      <span><b class="${left < 0 ? 'over' : ''}">${fmt(left)}</b> left</span>
-    </div>`;
-  if (!active) {
-    const disabled = allocation <= 0 ? 'disabled' : '';
-    const title = allocation <= 0 ? 'Allocate money to this category first' : `Max ${fmt(max.amount)} per day · ${fmt(max.remaining)} left`;
-    const history = items.length ? `<div class="plan-history"><h4>Bought this week</h4>${items.map(item => `<p>${esc(item.name)} · planned ${fmt(item.amt)} · paid ${fmt(item.actualAmt)}</p>`).join('')}</div>` : '';
-    return `<section class="card plan-card"><h3>Plan week</h3>${summary}
-      <button type="button" class="ghost" data-plan-on="${esc(catId)}" title="${esc(title)}" ${disabled}>Plan Out</button>
-      <p class="note">${allocation <= 0 ? 'Allocate money to this category first.' : `About ${fmt(max.amount)} a day for ${max.days} day${max.days === 1 ? '' : 's'}.`}</p>${history}</section>`;
-  }
+  const canCopy = !items.length && planItemsFor(state, previous, catId).length > 0;
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i)).map(date => {
     const dayItems = items.filter(item => item.date === date);
     const dayTotal = round2(dayItems.reduce((total, item) => total + num(item.amt), 0));
-    return `<div class="plan-day"><div class="plan-day-head"><span>${esc(formatDayLabel(date))}</span><b>${fmt(dayTotal)}</b></div>
-      ${dayItems.length ? dayItems.map(item => `<div class="plan-item">
+    return `<fieldset class="plan-day"><legend>${esc(formatDayLabel(date))}</legend>
+      <div class="plan-day-head"><span>${esc(date)}</span><b>${fmt(dayTotal)}</b></div>
+      ${dayItems.length ? dayItems.map(item => `<article class="plan-item">
           <div class="plan-item-main"><span>${esc(item.name)}</span><small>${item.status === 'bought'
             ? `planned ${fmt(item.amt)} · paid ${fmt(item.actualAmt)}`
             : fmt(item.amt)}</small></div>
@@ -343,21 +325,19 @@ function planHTML(catId, ex) {
             : `<button type="button" class="ghost" data-plan-mark="${esc(item.id)}" data-week="${esc(week)}" data-cat="${esc(catId)}">Mark</button>
                <button type="button" class="ghost" data-plan-edit="${esc(item.id)}" data-week="${esc(week)}" data-cat="${esc(catId)}">Edit</button>
                <button type="button" class="ghost danger" data-plan-del="${esc(item.id)}" data-week="${esc(week)}" data-cat="${esc(catId)}">Delete</button>`}</div>
-        </div>`).join('') : '<p class="empty sm">No plans.</p>'}
-      <button type="button" class="ghost" data-plan-add="${esc(date)}" data-week="${esc(week)}" data-cat="${esc(catId)}">+ Add item</button></div>`;
+        </article>`).join('') : '<p class="empty sm">No plans.</p>'}
+      <button type="button" class="ghost plan-add" data-plan-add="${esc(date)}" data-week="${esc(week)}" data-cat="${esc(catId)}">+ Add item</button></fieldset>`;
   }).join('');
-  return `<section class="card plan-card"><h3>Plan week</h3>${summary}
-    <div class="plan-actions">
-      <button type="button" class="ghost" data-plan-copy="${esc(catId)}" ${canCopy ? '' : 'disabled'}>Copy last week</button>
-      <button type="button" class="ghost" data-plan-manual="${esc(catId)}">Log something else</button>
-      <button type="button" class="ghost" data-plan-off="${esc(catId)}">Switch to manual</button>
-    </div>
+  return `<section class="plan-sheet"><h3>Planning sheet</h3>
     <p class="note" title="Remaining ÷ unplanned days left">About ${fmt(max.amount)} a day · ${fmt(max.remaining)} left · ${max.days} unplanned day${max.days === 1 ? '' : 's'} left</p>
+    <div class="plan-actions">
+      <button type="button" class="ghost" data-plan-copy="${esc(catId)}" data-week="${esc(week)}" ${canCopy ? '' : 'disabled'}>Copy last week</button>
+      <button type="button" class="ghost" data-plan-manual="${esc(catId)}" data-week="${esc(week)}">Log something else</button>
+    </div>
     <div class="plan-days">${days}</div></section>`;
 }
 
-function switchPlanOn(catId) {
-  const week = view;
+function switchPlanOn(week, catId) {
   const allocation = allocationFor(state, catId, week, 'week');
   if (allocation <= 0) return;
   const spent = sum(expensesForPeriod(state.expenses, week, 'week', state.weekStart).filter(e => e.cat === catId));
@@ -368,8 +348,7 @@ function switchPlanOn(catId) {
   commit({ ...state, plans }, 'Plan week enabled');
 }
 
-function switchPlanOff(catId) {
-  const week = view;
+function switchPlanOff(week, catId) {
   const plan = planFor(state, week, catId);
   if (!plan) return;
   const unbought = plan.items.filter(item => item.status !== 'bought').length;
@@ -389,17 +368,17 @@ function openPlanItem(week, catId, itemId = null, date = null) {
   const item = itemId ? plan.items.find(x => x.id === itemId) : null;
   if (item?.status === 'bought') return;
   const allocation = allocationFor(state, catId, week, 'week');
-  const end = addDays(week, 6);
   const itemDate = item?.date || date || week;
+  if (dlg.open) dlg.close();
   dlg.innerHTML = `<form id="plan-form" autocomplete="off">
     <h2 id="dlg-title">${item ? 'Edit planned item' : 'Add planned item'}</h2>
     <label class="field">Name<input name="name" maxlength="80" required value="${esc(item?.name || '')}"></label>
-    <label class="field">Amount<input name="amt" inputmode="decimal" required placeholder="0" value="${esc(String(item?.amt ?? ''))}"></label>
-    <label class="field">Date<input name="date" type="date" required min="${esc(week)}" max="${esc(end)}" value="${esc(itemDate)}"></label>
+    <label class="field">Amount<input name="amt" inputmode="decimal" required placeholder="Not set" value="${esc(String(item?.amt ?? ''))}"></label>
+    <label class="field">Date<input name="date" type="date" required readonly value="${esc(itemDate)}"></label>
     <p class="err" id="err" role="alert"></p>
     <div class="actions"><button type="button" class="ghost" id="cancel">Cancel</button><button class="primary">Save</button></div></form>`;
   const form = $('#plan-form');
-  $('#cancel').onclick = closeDlg;
+  $('#cancel').onclick = () => { closeDlg(); openCategoryDialog(catId, week); };
   form.onsubmit = ev => {
     ev.preventDefault();
     const d = new FormData(form);
@@ -423,7 +402,7 @@ function openPlanItem(week, catId, itemId = null, date = null) {
     }
     const plans = clone(state.plans || {});
     plans[week] = { ...(plans[week] || {}), [catId]: { active: true, items } };
-    if (commit({ ...state, plans }, item ? 'Plan updated' : 'Plan added')) closeDlg();
+    if (commit({ ...state, plans }, item ? 'Plan updated' : 'Plan added')) { closeDlg(); openCategoryDialog(catId, week); }
   };
   dlg.showModal();
   form.elements.name.focus();
@@ -433,12 +412,11 @@ function openMarkPlan(week, catId, itemId) {
   const found = planItemById(state, itemId);
   if (!found || found.item.status === 'bought') return;
   const { item } = found;
-  const end = addDays(week, 6);
   markDlg.innerHTML = `<form id="mark-form" autocomplete="off">
     <h2 id="mark-title">Mark planned expense</h2>
     <p class="note">${esc(item.name)} · planned ${fmt(item.amt)}</p>
-    <label class="field">Amount<input name="amt" inputmode="decimal" required value="${esc(String(item.amt))}"></label>
-    <label class="field">Date<input name="date" type="date" required min="${esc(week)}" max="${esc(end)}" value="${esc(item.date)}"></label>
+    <label class="field">Amount<input name="amt" inputmode="decimal" required placeholder="Not set" value="${esc(String(item.amt))}"></label>
+    <label class="field">Planned date<input name="date" type="date" required readonly value="${esc(item.date)}"></label>
     <p class="err" id="mark-err" role="alert"></p>
     <div class="actions"><button type="button" class="ghost" id="mark-cancel">Cancel</button><button class="primary">Mark as bought</button></div></form>`;
   const form = $('#mark-form');
@@ -450,7 +428,7 @@ function openMarkPlan(week, catId, itemId) {
     const dateValue = String(d.get('date') || '');
     const err = $('#mark-err');
     if (amt === null) { err.textContent = 'Enter a positive amount with at most 2 decimals.'; return; }
-    if (!validDate(dateValue)) { err.textContent = 'Enter a valid date.'; return; }
+    if (dateValue !== item.date) { err.textContent = 'Date cannot differ from the planned day.'; return; }
     const allocation = allocationFor(state, found.cat, found.week, 'week');
     const currentPlanned = plannedFor(state, found.week, found.cat);
     const spent = sum(expensesForPeriod(state.expenses, found.week, 'week', state.weekStart).filter(e => e.cat === found.cat));
@@ -464,18 +442,17 @@ function openMarkPlan(week, catId, itemId) {
         ? { ...x, status: 'bought', actualAmt: amt, actualDate: dateValue, expenseId }
         : x);
     }
-    const expense = { id: expenseId, cat: found.cat, amt, note: item.name, date: dateValue, type: 'expense', planId: itemId };
+    const expense = { id: expenseId, cat: found.cat, amt, note: item.name, date: item.date, type: 'expense', planId: itemId };
     if (commit({ ...state, expenses: [...state.expenses, expense], plans }, 'Marked bought')) {
       markDlg.close();
-      if (dlg.open) dlg.close();
+      openCategoryDialog(found.cat, found.week);
     }
   };
   markDlg.showModal();
   form.elements.amt.focus();
 }
 
-function copyLastWeek(catId) {
-  const week = view;
+function copyLastWeek(week, catId) {
   const previous = shiftPeriod(week, -1, 'week', state.weekStart);
   const current = planFor(state, week, catId);
   if (current?.items?.length) return;
@@ -503,25 +480,25 @@ function openExpense(id, preCat, forceManual = false) {
     <h2 id="dlg-title">${e ? 'Edit expense' : 'Add expense'}</h2>
     <p class="err" id="err" role="alert"></p>
     <div id="normal-fields">
-      <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Amount" inputmode="decimal" placeholder="0" required value="${e ? esc(String(e.amt)) : ''}"></label>
+      <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Amount" inputmode="decimal" placeholder="Not set" required value="${e ? esc(String(e.amt)) : ''}"></label>
       <div class="seg" role="radiogroup" aria-label="Entry type">
         <label class="chip"><input type="radio" name="type" value="expense" ${type === 'expense' ? 'checked' : ''}><span>Expense</span></label>
         <label class="chip"><input type="radio" name="type" value="refund" ${type === 'refund' ? 'checked' : ''}><span>Refund</span></label>
       </div>
       <div class="chips" role="radiogroup" aria-label="Category">
-        <label class="chip" data-cat-id=""><input type="radio" name="cat" value="" ${cat === '' ? 'checked' : ''}><span class="plan-mark" aria-hidden="true" hidden>☑</span><span>Uncategorised</span></label>
-        ${state.categories.map(c => `<label class="chip" data-cat-id="${esc(c.id)}"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id === cat ? 'checked' : ''}><span class="plan-mark" aria-hidden="true" hidden>☑</span><span>${esc(c.name)}</span></label>`).join('')}
+        <label class="chip" data-cat-id=""><input type="radio" name="cat" value="" ${cat === '' ? 'checked' : ''}><span class="planned-mark" aria-hidden="true" hidden>Planned</span><span>Uncategorised</span></label>
+        ${state.categories.map(c => `<label class="chip" data-cat-id="${esc(c.id)}"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id === cat ? 'checked' : ''}><span class="planned-mark" aria-hidden="true" hidden>Planned</span><span>${esc(c.name)}</span></label>`).join('')}
       </div>
       <input name="note" placeholder="Note (optional)" maxlength="80" aria-label="Note" value="${esc(e?.note || '')}">
     </div>
-    <label class="field">Date<input name="date" type="date" aria-label="Date" required value="${esc(date)}"></label>
+    <label class="field">Date<input name="date" type="date" aria-label="Date" required value="${esc(date)}"${e?.planId ? ' readonly' : ''}></label>
     <div id="planned-fields" hidden>
       <p class="note" id="planned-head"></p>
       <div id="planned-list"></div>
       <button type="button" class="ghost" id="log-else">Log something else</button>
     </div>
     <div id="plan-warning" class="warnbox" hidden></div>
-    ${e ? '' : `<label class="switch-row" id="repeat-row"><span>Repeat every ${repeatUnit} from this date</span><span class="switch"><input name="repeat" type="checkbox" role="switch"><span class="track"></span></span></label>`}
+    ${e ? '' : `<label class="switch-row" id="repeat-row"><span>Repeat every ${repeatUnit} from this date</span><button type="button" class="switch" role="switch" aria-checked="false" id="repeat-switch" aria-label="Repeat every ${repeatUnit}"><span class="track"></span></button><input type="hidden" name="repeat" value="0"></label>`}
     <div class="actions">
       ${e ? '<button type="button" class="danger" id="del">Delete</button>' : ''}
       <button type="button" class="ghost" id="cancel">Cancel</button>
@@ -546,7 +523,7 @@ function openExpense(id, preCat, forceManual = false) {
     const week = weekForDate();
     f.querySelectorAll('.chip[data-cat-id]').forEach(label => {
       const input = label.querySelector('input[name=cat]');
-      const mark = label.querySelector('.plan-mark');
+      const mark = label.querySelector('.planned-mark');
       const active = view === 'week' && !!input && planIsActive(state, week, input.value);
       label.classList.toggle('planned', active);
       if (mark) mark.hidden = !active;
@@ -629,14 +606,14 @@ function openExpense(id, preCat, forceManual = false) {
       if (commit(next, 'Expense saved')) closeDlg();
     } else {
       const next = { ...state, expenses: [...state.expenses, { id: uid(), ...rec }] };
-      if (d.get('repeat')) {
+      if (d.get('repeat') === '1') {
         next.recurring = [...state.recurring, {
           id: uid(), cat: rec.cat, amt: rec.amt, note: rec.note,
           freq: repeatUnit, day: Number(dateValue.slice(8, 10)),
           startMonth: dateValue.slice(0, 7), startDate: dateValue
         }];
       }
-      if (commit(next, d.get('repeat') ? `Added — repeats ${repeatUnit}ly` : 'Expense added')) closeDlg();
+      if (commit(next, d.get('repeat') === '1' ? `Added — repeats ${repeatUnit}ly` : 'Expense added')) closeDlg();
     }
   };
 
@@ -668,6 +645,14 @@ function openExpense(id, preCat, forceManual = false) {
     if (b) openMarkPlan(weekForDate(), selectedCat(), b.dataset.markPlan);
   };
   f.onchange = () => { updatePlanMarks(); showPlanned(); };
+  if ($('#repeat-switch')) $('#repeat-switch').onclick = () => {
+    const sw = $('#repeat-switch');
+    const on = sw.getAttribute('aria-checked') === 'true';
+    sw.setAttribute('aria-checked', String(!on));
+    sw.classList.toggle('on', !on);
+    const hidden = f.querySelector('input[name=repeat]');
+    if (hidden) hidden.value = on ? '0' : '1';
+  };
   f.onsubmit = ev => { ev.preventDefault(); saveExpense(false); };
   dlg.showModal();
   showPlanned();
@@ -706,12 +691,16 @@ function openPay() {
   const incomeKey = period === 'week' ? 'weekly' : 'monthly';
   const defaultKey = period === 'week' ? 'weeklyDefault' : 'monthlyDefault';
   const current = payFor(state, view, period, state.weekStart);
+  const hasExplicit = hasOwn(state.income?.[incomeKey], view);
+  const hasDefault = state.income?.[defaultKey] !== null && state.income?.[defaultKey] !== undefined;
+  const hasValue = hasExplicit || hasDefault;
+  const shownValue = hasExplicit ? state.income[incomeKey][view] : hasDefault ? current : '';
   dlg.innerHTML = `<form id="p" autocomplete="off">
     <h2 id="dlg-title">Pay for this ${label}</h2>
-    <p class="note">Enter exactly what you were paid. Defaults fill ${label}s you haven't logged yet.</p>
-    <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Pay amount" inputmode="decimal" placeholder="0" value="${current ? esc(String(current)) : ''}"></label>
+    <p class="note">Enter exactly what you were paid. Not set falls back to the default; the app budget shows 0 if both are unset.</p>
+    <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Pay amount" inputmode="decimal" placeholder="Not set" value="${shownValue === null || shownValue === undefined || shownValue === '' ? '' : esc(String(shownValue))}"></label>
     <p class="err" id="err" role="alert"></p>
-    <label class="field"><span>Also use this as the default for future ${label}s</span><input name="asDefault" type="checkbox"></label>
+    <label class="switch-row"><span>Also use this as the default for future ${label}s</span><button type="button" class="switch" role="switch" aria-checked="false" id="as-default-switch" aria-label="Use as default"><span class="track"></span></button><input type="hidden" name="asDefault" value="0"></label>
     <div class="actions">
       <button type="button" class="ghost" id="clearpay">Clear this ${label}</button>
       <button type="button" class="ghost" id="cancel">Cancel</button>
@@ -720,6 +709,13 @@ function openPay() {
   const form = $('#p');
   const err = $('#err');
   $('#cancel').onclick = closeDlg;
+  $('#as-default-switch').onclick = () => {
+    const sw = $('#as-default-switch');
+    const on = sw.getAttribute('aria-checked') === 'true';
+    sw.setAttribute('aria-checked', String(!on));
+    sw.classList.toggle('on', !on);
+    form.querySelector('input[name=asDefault]').value = on ? '0' : '1';
+  };
   $('#clearpay').onclick = () => {
     if (!confirm(`Clear the recorded pay for this ${label} and use the default?`)) return;
     const income = clone(state.income);
@@ -730,16 +726,20 @@ function openPay() {
     ev.preventDefault();
     err.textContent = '';
     const d = new FormData(form);
-    const amount = parseLimit(d.get('amt'));
-    if (amount === null) { err.textContent = 'Enter 0 or a positive amount with at most 2 decimals.'; form.elements.amt.focus(); return; }
+    const raw = String(d.get('amt') || '').trim();
+    const amount = raw === '' ? null : parseLimit(raw);
+    if (raw !== '' && amount === null) { err.textContent = 'Enter 0 or a positive amount with at most 2 decimals.'; form.elements.amt.focus(); return; }
     const income = clone(state.income);
-    if (d.get('asDefault')) {
+    const asDefault = d.get('asDefault') === '1';
+    if (asDefault) {
       income[defaultKey] = amount;
+      delete income[incomeKey][view];
+    } else if (amount === null) {
       delete income[incomeKey][view];
     } else {
       income[incomeKey][view] = amount;
     }
-    if (commit({ ...state, income }, d.get('asDefault') ? 'Default pay saved' : 'Pay saved')) closeDlg();
+    if (commit({ ...state, income }, asDefault ? 'Default pay saved' : 'Pay saved')) closeDlg();
   };
   dlg.showModal();
   form.elements.amt.focus();
@@ -748,7 +748,10 @@ function openPay() {
 function openAllocate() {
   const key = view;
   const budget = periodBudget(state, key, period, state.weekStart);
-  let cats = state.categories.map(c => ({ id: c.id, name: c.name, amount: allocationFor(state, c.id, key, period) }));
+  let cats = state.categories.map(c => ({
+    id: c.id, name: c.name,
+    amount: hasAllocation(state, c.id, key, period) ? allocationFor(state, c.id, key, period) : null
+  }));
   const draw = () => {
     dlg.innerHTML = `<form id="a" autocomplete="off">
       <h2 id="dlg-title">Allocate this ${period}</h2>
@@ -756,7 +759,7 @@ function openAllocate() {
       <p class="err" id="err" role="alert"></p>
       <div>${cats.map(c => `<div class="crow" data-id="${esc(c.id)}">
         <span>${esc(c.name)}</span>
-        <input class="a" aria-label="Allocate to ${esc(c.name)}" inputmode="decimal" placeholder="0" value="${esc(String(c.amount))}">
+        <input class="a" aria-label="Allocate to ${esc(c.name)}" inputmode="decimal" placeholder="Not set" value="${c.amount === null || c.amount === undefined ? '' : esc(String(c.amount))}">
       </div>`).join('')}</div>
       <div class="actions">
         <button type="button" class="ghost" id="use-limits">Use my limits as targets</button>
@@ -778,20 +781,21 @@ function openAllocate() {
       draw();
     };
     $('#clearalloc').onclick = () => {
-      cats = state.categories.map(c => ({ id: c.id, name: c.name, amount: 0 }));
+      cats = state.categories.map(c => ({ id: c.id, name: c.name, amount: null }));
       draw();
     };
     form.onsubmit = ev => {
       ev.preventDefault();
       const nextCats = [];
       for (const r of rows()) {
-        const amount = parseLimit(r.input.value);
-        if (amount === null) { $('#err').textContent = 'Use 0 or positive amounts with at most 2 decimals.'; return; }
+        const raw = r.input.value.trim();
+        const amount = raw === '' ? null : parseLimit(raw);
+        if (raw !== '' && amount === null) { $('#err').textContent = 'Use 0 or positive amounts with at most 2 decimals.'; return; }
         nextCats.push({ id: r.id, amount });
       }
-      const row = Object.fromEntries(nextCats.map(c => [c.id, c.amount]));
+      const row = Object.fromEntries(nextCats.filter(c => c.amount !== null).map(c => [c.id, c.amount]));
       const allocations = clone(state.allocations);
-      if (Object.values(row).some(v => v > 0)) allocations[period][key] = row;
+      if (nextCats.some(c => c.amount !== null)) allocations[period][key] = row;
       else delete allocations[period][key];
       if (commit({ ...state, allocations }, 'Allocations saved')) closeDlg();
     };
@@ -826,7 +830,7 @@ function openSettings() {
     const form = $('#s');
     if (form) {
       draft.currency = form.elements.cur.value;
-      draft.rollover = form.elements.rollover.checked;
+      draft.rollover = form.elements.rollover.value === '1';
       draft.period = form.elements.period.value;
       draft.weekStart = Number(form.elements.weekStart.value);
       draft.theme = dlg.querySelector('.theme.on')?.dataset.theme || state.theme;
@@ -851,17 +855,17 @@ function openSettings() {
       <label class="field"><span>Default view</span><select name="period" id="period-set"><option value="week" ${draft.period === 'week' ? 'selected' : ''}>Weekly</option><option value="month" ${draft.period === 'month' ? 'selected' : ''}>Monthly</option></select></label>
       <label class="field"><span>Week starts on</span><select name="weekStart" id="weekstart">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((name, i) => `<option value="${i}" ${draft.weekStart === i ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
       <h3>Pay defaults</h3>
-      <label class="field">Weekly pay default<input name="weeklyDefault" inputmode="decimal" placeholder="0" value="${esc(String(draft.weeklyDefault))}"></label>
-      <label class="field">Monthly pay default<input name="monthlyDefault" inputmode="decimal" placeholder="0" value="${esc(String(draft.monthlyDefault))}"></label>
+      <label class="field">Weekly pay default<input name="weeklyDefault" inputmode="decimal" placeholder="Not set" value="${draft.weeklyDefault === null || draft.weeklyDefault === undefined ? '' : esc(String(draft.weeklyDefault))}"></label>
+      <label class="field">Monthly pay default<input name="monthlyDefault" inputmode="decimal" placeholder="Not set" value="${draft.monthlyDefault === null || draft.monthlyDefault === undefined ? '' : esc(String(draft.monthlyDefault))}"></label>
       <p class="note">Exact pay for a ${draft.period} can be set from the “Set pay” button on the budget screen. A monthly default is used only when no weekly pay/default exists.</p>
       <label class="field"><span>${draft.period === 'week' ? 'Weekly limits for' : 'Monthly limits for'}</span><select name="scope" id="scope">${scopeOptions(draft.period, draft.weekStart)}</select></label>
       <h3>${draft.period === 'week' ? 'Weekly limits' : 'Monthly limits'}</h3>
       <div>${draft.cats.map(c => `<div class="crow" data-id="${esc(c.id)}">
         <input class="n" aria-label="Category name" maxlength="24" value="${esc(c.name)}">
-        <input class="l" aria-label="${draft.period === 'week' ? 'Weekly' : 'Monthly'} limit" inputmode="decimal" placeholder="0" value="${esc(String(c.limit ?? ''))}">
+        <input class="l" aria-label="${draft.period === 'week' ? 'Weekly' : 'Monthly'} limit" inputmode="decimal" placeholder="Not set" value="${c.limit === null || c.limit === undefined ? '' : esc(String(c.limit))}">
         <button type="button" class="x" aria-label="Remove ${esc(c.name)}">&times;</button></div>`).join('')}</div>
       <button type="button" class="ghost" id="addcat">Add category</button>
-      <label class="field"><span>Default: roll unused budget into next ${draft.period} (you can still choose Invest in each period)</span><input name="rollover" type="checkbox" ${draft.rollover ? 'checked' : ''}></label>
+      <label class="switch-row"><span>Default: roll unused budget into next ${draft.period} (you can still choose Invest in each period)</span><button type="button" class="switch${draft.rollover ? ' on' : ''}" role="switch" aria-checked="${draft.rollover}" id="rollover-switch" aria-label="Roll unused budget"><span class="track"></span></button><input type="hidden" name="rollover" value="${draft.rollover ? '1' : '0'}"></label>
       <h3>Recurring</h3>
       ${state.recurring.length ? state.recurring.map(r => {
         const when = r.freq === 'week'
@@ -906,6 +910,14 @@ function openSettings() {
         x.setAttribute('aria-pressed', String(on));
       });
     });
+    $('#rollover-switch').onclick = () => {
+      const sw = $('#rollover-switch');
+      const on = sw.getAttribute('aria-checked') === 'true';
+      sw.setAttribute('aria-checked', String(!on));
+      sw.classList.toggle('on', !on);
+      dlg.querySelector('input[name=rollover]').value = on ? '0' : '1';
+      draft.rollover = !on;
+    };
     $('#replay-tut').onclick = () => { sync(); closeDlg(); openTutorial(); };
     $('#help').onclick = () => { sync(); closeDlg(); openHelp(); };
     $('#period-set').onchange = ev => { sync(); draft.period = ev.target.value; scope = 'default'; reloadCats(); draw(); };
@@ -917,7 +929,7 @@ function openSettings() {
     };
     $('#scope').onchange = ev => { sync(); scope = ev.target.value; reloadCats(); draw(); };
     $('#addcat').onclick = () => {
-      sync(); draft.cats.push({ id: uid(), name: '', limit: '' }); draw();
+      sync(); draft.cats.push({ id: uid(), name: '', limit: null }); draw();
       const names = dlg.querySelectorAll('.crow .n'); names[names.length - 1].focus();
     };
     dlg.querySelectorAll('.crow .x').forEach(b => b.onclick = () => {
@@ -953,17 +965,20 @@ function openSettings() {
       ev.preventDefault(); sync();
       $('#serr').textContent = '';
       const currency = String(draft.currency || '').trim().slice(0, 4) || '₦';
-      const weeklyDefault = parseLimit(draft.weeklyDefault);
-      const monthlyDefault = parseLimit(draft.monthlyDefault);
-      if (weeklyDefault === null || monthlyDefault === null) {
-        $('#serr').textContent = 'Pay defaults must be 0 or positive numbers with at most 2 decimals.'; return;
+      const weeklyRaw = String(draft.weeklyDefault ?? '').trim();
+      const monthlyRaw = String(draft.monthlyDefault ?? '').trim();
+      const weeklyDefault = weeklyRaw === '' ? null : parseLimit(weeklyRaw);
+      const monthlyDefault = monthlyRaw === '' ? null : parseLimit(monthlyRaw);
+      if ((weeklyRaw !== '' && weeklyDefault === null) || (monthlyRaw !== '' && monthlyDefault === null)) {
+        $('#serr').textContent = 'Pay defaults must be not set, 0 or positive numbers with at most 2 decimals.'; return;
       }
       const cats = [];
       for (const c of draft.cats) {
         const name = String(c.name || '').trim().slice(0, 24);
         if (!name) continue;
-        const limit = parseLimit(c.limit);
-        if (limit === null) { $('#serr').textContent = 'Limits must be 0 or positive numbers with at most 2 decimals.'; return; }
+        const rawLimit = String(c.limit ?? '').trim();
+        const limit = rawLimit === '' ? null : parseLimit(rawLimit);
+        if (rawLimit !== '' && limit === null) { $('#serr').textContent = 'Limits must be not set, 0 or positive numbers with at most 2 decimals.'; return; }
         cats.push({ id: c.id, name, limit });
       }
       const ids = new Set(cats.map(c => c.id));
@@ -1002,15 +1017,15 @@ const TUTORIAL_STEPS = [
   },
   {
     title: 'Fund the period',
-    body: '<p><b>Set pay</b> records the exact amount you were paid. <b>Allocate</b> assigns part of it to categories — money starts unallocated and the remainder stays visible. Choose <b>Invest</b> or <b>Roll over</b> for anything left. Pay and allocations start at <b>0</b>.</p>'
+    body: '<p><b>Set pay</b> records the exact amount you were paid. <b>Allocate</b> assigns part of it to categories — money starts unallocated and the remainder stays visible. Choose <b>Invest</b> or <b>Roll over</b> for anything left. Pay and allocations are <b>Not Set (-)</b>; the app budget shows <b>0</b> until you set them.</p>'
   },
   {
     title: 'Plan the week',
-    body: '<p>Only in <b>Weekly</b> view: tap a category, allocate money first, then choose <b>Plan Out</b>. Lay out each day with as many items as you like. The daily max shows what is left and recalculates after you plan or buy. <b>Mark</b> opens an editable amount/date before creating the real expense. Manual logging stays the default and is never blocked; outside-plan entries are warned but allowed.</p>'
+    body: '<p>Only in <b>Weekly</b> view: tap a category, allocate money first, then turn on <b>Plan mode</b> with the slider. Lay out each day with as many items as you like. The daily max shows what is left and recalculates after you plan or buy. <b>Mark</b> opens an editable amount with the date locked to the planned day before creating the real expense. Manual logging stays the default and is never blocked; outside-plan entries are warned but allowed. Category menus are not full-screen and don’t duplicate history.</p>'
   },
   {
     title: 'Make it yours',
-    body: `<p>Settings has these defaults: <b>default view</b> (Weekly); <b>week starts on</b> (Sunday); <b>currency symbol</b> (₦); <b>category names and limits</b> (weekly and monthly independent, all 0, nothing auto-derived); <b>weekly pay default</b> (0); <b>monthly pay default</b> (0); <b>rollover preference</b> (off, but per-period Invest/Roll over still available); <b>theme</b> (Mono + Blue; six themes). You can also edit per-period pay, per-period allocations, per-week limits, recurring entries and replay this guide. Full details live in <b>Help</b>.</p>`
+    body: `<p>Settings has these defaults: <b>default view</b> (Weekly); <b>week starts on</b> (Sunday); <b>currency symbol</b> (₦); <b>category names and limits</b> (weekly and monthly independent, <b>Not Set (-)</b>, nothing auto-derived); <b>weekly pay default</b> (Not set); <b>monthly pay default</b> (Not set); <b>rollover preference</b> (off, but per-period Invest/Roll over still available); <b>theme</b> (Mono + Blue; six themes). You can also edit per-period pay, per-period allocations, per-week limits, recurring entries and replay this guide. Full details live in <b>Help</b>.</p>`
   }
 ];
 
@@ -1049,7 +1064,7 @@ function openHelp() {
     <h2 id="dlg-title">Help</h2>
     <p class="note">Anything not in the quick tutorial is here.</p>
     <details open><summary>Logging expenses</summary><p>Tap <b>+ Add expense</b> to log one. Tap any row in History to edit or delete it. Mark a refund to subtract it; use the repeat switch for a standing entry. It repeats weekly in Weekly view and monthly in Monthly view. Manual logging is always allowed.</p></details>
-    <details open><summary>Weekly planning</summary><p>Only in <b>Weekly</b> view, tap a category and choose <b>Plan Out</b>. You must allocate money to the category first. Add name + amount items to any day; breakfast, lunch and dinner can be separate. <b>Allocated / Planned / Spent / Left</b> shows what fits. The daily max starts as allocation ÷ remaining days, then becomes remaining ÷ unplanned days left as days are planned or bought. <b>Mark</b> opens editable amount/date and creates the real expense; planned + spent warns over budget but allows it. <b>Log something else</b> lets unplanned spending in, with an outside-plan warning and a same-day same-amount match check. Switching to manual deletes unbought items after confirmation; bought items stay. <b>Copy last week</b> is per category, only when empty, copies name + amount onto the same weekday. Plans are weekly-only and not a repeating series. Monthly view shows a read-only planned total and planned items in History.</p></details>
+    <details open><summary>Weekly planning</summary><p>Only in <b>Weekly</b> view, tap a category and turn on <b>Plan mode</b> with the slider. The category dialog is not full-screen; it shows name, week switcher, editable allocated amount, planned/spent/left, plan slider, and quick-add in manual mode. No history is duplicated. You must allocate money to the category first. Add name + amount items to any day; breakfast, lunch and dinner can be separate. <b>Allocated / Planned / Spent / Left</b> shows what fits. The daily max starts as allocation ÷ remaining days, then becomes remaining ÷ unplanned days left as days are planned or bought. <b>Mark</b> opens editable amount with readonly planned date and creates the real expense; planned + spent warns over budget but allows it. <b>Log something else</b> lets unplanned spending in, with an outside-plan warning and a same-day same-amount match check. Switching to manual deletes unbought items after confirmation; bought items stay. <b>Copy last week</b> is per category, only when empty, copies name + amount onto the same weekday. Plans are weekly-only and not a repeating series. Monthly view shows a read-only planned total and planned items in History.</p></details>
     <details><summary>Browsing</summary><p>The <b>History</b> tab lists entries. Search filters notes and category names. Tap a category on the budget screen to drill into it; use <b>Show more</b> for older entries. Planned items appear with a <b>Planned</b> badge and are not actual spending.</p></details>
     <details><summary>Reading the numbers</summary><p>The hero shows pay plus any rollover, daily pace and the change from the previous period. The donut shows actual spend by category, with refunds netted out and percentages in the legend. Plans are shown separately and only count as spent after being marked bought.</p></details>
     <details><summary>Weeks and months</summary><p>Weekly is the default view. Week start is set in Settings (Sunday by default). A week that crosses a month boundary counts toward the month containing its start date. Weekly and monthly limits are independent, start at 0 and are not derived from each other.</p></details>
@@ -1106,6 +1121,99 @@ $('#file').onchange = async ev => {
   catch (_) { alert('That file is not a valid Ceiling backup.'); }
 };
 
+function setAllocation(key, p, catId, amount) {
+  const allocations = clone(state.allocations);
+  const row = { ...(allocations[p]?.[key] || {}) };
+  if (amount === null || amount === undefined) delete row[catId];
+  else row[catId] = amount;
+  if (Object.keys(row).length) allocations[p][key] = row;
+  else delete allocations[p][key];
+  return commit({ ...state, allocations }, 'Allocated amount saved');
+}
+
+function openCategoryDialog(catId, initialWeek = null) {
+  const cat = state.categories.find(c => c.id === catId);
+  if (!cat) return;
+  let categoryWeek = initialWeek || (period === 'week' ? view : weekStartFor(todayStr(), state.weekStart));
+  const draw = () => {
+    const categoryPeriod = period === 'week' ? 'week' : 'month';
+    const categoryKey = period === 'week' ? categoryWeek : view;
+    const allocated = allocationFor(state, catId, categoryKey, categoryPeriod);
+    const hasAllocated = hasAllocation(state, catId, categoryKey, categoryPeriod);
+    const weeklyAllocated = allocationFor(state, catId, categoryWeek, 'week');
+    const hasWeeklyAllocated = hasAllocation(state, catId, categoryWeek, 'week');
+    const ex = expensesForPeriod(state.expenses, categoryKey, categoryPeriod, state.weekStart);
+    const spent = sum(ex.filter(e => e.cat === catId));
+    const planned = period === 'week' ? plannedFor(state, categoryWeek, catId) : plannedForMonth(state, categoryKey, catId, state.weekStart);
+    const left = round2(num(allocated) - planned - spent);
+    const active = period === 'week' && planIsActive(state, categoryWeek, catId);
+    const canPlan = period === 'week' && hasWeeklyAllocated && weeklyAllocated > 0;
+    const allocatedValue = hasAllocated ? allocated : '';
+    const allocatedDisplay = fmtOptional(allocated, hasAllocated);
+    dlg.innerHTML = `<form id="cat-form" autocomplete="off">
+      <h2 id="dlg-title">${esc(cat.name)}</h2>
+      ${period === 'week' ? `<div class="cat-week" role="group" aria-label="Week switcher">
+        <button type="button" class="icon" id="cat-prev" aria-label="Previous week">‹</button>
+        <span id="cat-week-label">${esc(periodLabel(categoryWeek, 'week'))}</span>
+        <button type="button" class="icon" id="cat-next" aria-label="Next week">›</button>
+      </div>` : `<p class="note">${esc(periodLabel(categoryKey, 'month'))}</p>`}
+      <label class="field">Allocated amount<input name="allocation" inputmode="decimal" placeholder="Not set" value="${esc(String(allocatedValue))}"></label>
+      <section class="cat-summary" aria-label="Category summary">
+        <span><b>${allocatedDisplay}</b> allocated</span>
+        <span><b>${fmt(planned)}</b> planned</span>
+        <span><b>${fmt(spent)}</b> spent</span>
+        <span><b class="${left < 0 ? 'over' : ''}">${fmt(left)}</b> left</span>
+      </section>
+      <label class="switch-row"><span>Plan mode</span><button type="button" class="switch${active ? ' on' : ''}" role="switch" aria-checked="${active}" id="plan-mode-switch" aria-label="Plan mode" ${canPlan ? '' : 'disabled'}><span class="track"></span></button></label>
+      ${!canPlan ? `<p class="note">${period === 'week' ? 'Set an allocated amount greater than 0 to enable plan mode.' : 'Plan mode is only available in Weekly view.'}</p>` : ''}
+      ${active ? planHTML(catId, ex, categoryWeek) : ''}
+      ${!active && period === 'week' ? `<button type="button" class="ghost" id="quick-add" data-quick-add="${esc(catId)}">Add expense to ${esc(cat.name)}</button>` : ''}
+      <div class="actions settings-actions">
+        <button type="button" class="ghost" id="cancel">Close</button>
+        <button type="submit" class="primary" id="save-allocation">Save</button>
+      </div></form>`;
+    const form = $('#cat-form');
+    $('#cancel').onclick = closeDlg;
+    if ($('#cat-prev')) $('#cat-prev').onclick = () => { categoryWeek = addDays(categoryWeek, -7); draw(); };
+    if ($('#cat-next')) $('#cat-next').onclick = () => { categoryWeek = addDays(categoryWeek, 7); draw(); };
+    const applyAllocation = () => {
+      const raw = form.elements.allocation.value.trim();
+      const amount = raw === '' ? null : parseLimit(raw);
+      if (raw !== '' && amount === null) return false;
+      const p = period === 'week' ? 'week' : 'month';
+      const key = period === 'week' ? categoryWeek : view;
+      setAllocation(key, p, catId, amount);
+      return true;
+    };
+    form.onsubmit = ev => { ev.preventDefault(); if (applyAllocation()) draw(); };
+    if ($('#quick-add')) $('#quick-add').onclick = () => { closeDlg(); openExpense(null, catId, true); };
+    if ($('#plan-mode-switch')) $('#plan-mode-switch').onclick = () => {
+      if (!applyAllocation()) return;
+      if (active) switchPlanOff(categoryWeek, catId);
+      else switchPlanOn(categoryWeek, catId);
+      draw();
+    };
+    dlg.querySelectorAll('[data-plan-add]').forEach(b => b.onclick = () => openPlanItem(b.dataset.week, b.dataset.cat, null, b.dataset.planAdd));
+    dlg.querySelectorAll('[data-plan-edit]').forEach(b => b.onclick = () => openPlanItem(b.dataset.week, b.dataset.cat, b.dataset.planEdit));
+    dlg.querySelectorAll('[data-plan-mark]').forEach(b => b.onclick = () => openMarkPlan(b.dataset.week, b.dataset.cat, b.dataset.planMark));
+    dlg.querySelectorAll('[data-plan-copy]').forEach(b => b.onclick = () => { copyLastWeek(b.dataset.week, b.dataset.cat); draw(); });
+    dlg.querySelectorAll('[data-plan-manual]').forEach(b => b.onclick = () => { closeDlg(); openExpense(null, b.dataset.cat, true); });
+    dlg.querySelectorAll('[data-plan-del]').forEach(b => b.onclick = () => {
+      if (!confirm('Delete this planned item?')) return;
+      const plans = clone(state.plans || {});
+      const week = b.dataset.week;
+      const cat = b.dataset.cat;
+      const plan = planFor(state, week, cat);
+      if (plans[week]?.[cat]) plans[week][cat].items = plan.items.filter(item => item.id !== b.dataset.planDel);
+      commit({ ...state, plans }, 'Plan item deleted');
+      draw();
+    });
+  };
+  if (dlg.open) dlg.close();
+  draw();
+  dlg.showModal();
+}
+
 $('#app').addEventListener('click', e => {
   const action = e.target.closest('[data-act]');
   if (action) {
@@ -1119,24 +1227,7 @@ $('#app').addEventListener('click', e => {
     }
     return;
   }
-  if (e.target.closest('#back')) { tab = 'budget'; activeCat = null; render(); return; }
   if (e.target.closest('#more')) { historyLimit += 30; render(); return; }
-  const add = e.target.closest('[data-addcat]');
-  if (add) { openExpense(null, add.dataset.addcat); return; }
-  const planOn = e.target.closest('[data-plan-on]');
-  if (planOn) { switchPlanOn(planOn.dataset.planOn); return; }
-  const planOff = e.target.closest('[data-plan-off]');
-  if (planOff) { switchPlanOff(planOff.dataset.planOff); return; }
-  const planAdd = e.target.closest('[data-plan-add]');
-  if (planAdd) { openPlanItem(planAdd.dataset.week, planAdd.dataset.cat, null, planAdd.dataset.planAdd); return; }
-  const planEdit = e.target.closest('[data-plan-edit]');
-  if (planEdit) { openPlanItem(planEdit.dataset.week, planEdit.dataset.cat, planEdit.dataset.planEdit); return; }
-  const planMark = e.target.closest('[data-plan-mark]');
-  if (planMark) { openMarkPlan(planMark.dataset.week, planMark.dataset.cat, planMark.dataset.planMark); return; }
-  const planCopy = e.target.closest('[data-plan-copy]');
-  if (planCopy) { copyLastWeek(planCopy.dataset.planCopy); return; }
-  const planManual = e.target.closest('[data-plan-manual]');
-  if (planManual) { openExpense(null, planManual.dataset.planManual, true); return; }
   const planOpen = e.target.closest('[data-plan-open]');
   if (planOpen) {
     const nextView = planOpen.dataset.planOpen;
@@ -1145,27 +1236,16 @@ $('#app').addEventListener('click', e => {
     period = 'week';
     view = nextView;
     views.week = nextView;
-    activeCat = planOpen.dataset.cat || null;
-    tab = 'category';
     historyLimit = 30;
     render();
-    return;
-  }
-  const planDel = e.target.closest('[data-plan-del]');
-  if (planDel) {
-    if (!confirm('Delete this planned item?')) return;
-    const week = planDel.dataset.week;
-    const cat = planDel.dataset.cat;
-    const plan = planFor(state, week, cat);
-    const plans = clone(state.plans || {});
-    if (plans[week]?.[cat]) plans[week][cat].items = plan.items.filter(item => item.id !== planDel.dataset.planDel);
-    commit({ ...state, plans }, 'Plan item deleted');
+    openCategoryDialog(planOpen.dataset.cat, nextView);
     return;
   }
   const row = e.target.closest('[data-cat]');
   if (row) {
-    activeCat = row.dataset.cat === '__none__' ? '' : row.dataset.cat;
-    tab = 'category'; historyLimit = 30; render(); return;
+    if (row.dataset.cat === '__none__') return;
+    openCategoryDialog(row.dataset.cat);
+    return;
   }
   const item = e.target.closest('[data-id]');
   if (item) openExpense(item.dataset.id);

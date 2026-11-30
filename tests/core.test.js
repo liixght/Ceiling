@@ -20,9 +20,9 @@ test('defaults are v4 with pay, allocations and remainder tracking', () => {
   assert.equal(d.rollover, false);
   assert.equal(d.period, 'week');
   assert.equal(d.weekStart, 0);
-  assert.equal(d.weeklyLimits.food, 0);
+  assert.equal(d.weeklyLimits.food, null);
   assert.deepEqual(d.weekOverrides, {});
-  assert.deepEqual(d.income, { weeklyDefault: 0, monthlyDefault: 0, weekly: {}, monthly: {} });
+  assert.deepEqual(d.income, { weeklyDefault: null, monthlyDefault: null, weekly: {}, monthly: {} });
   assert.deepEqual(d.allocations, { week: {}, month: {} });
   assert.deepEqual(d.remainders, {});
   assert.deepEqual(d.plans, {});
@@ -76,7 +76,7 @@ test('parseAmount is strict and finite', () => {
 });
 
 test('parseLimit clamps to non-negative and finite', () => {
-  assert.equal(parseLimit(''), 0);
+  assert.equal(parseLimit(''), null);
   assert.equal(parseLimit('-5000'), null);
   assert.equal(parseLimit('1,000.50'), 1000.5);
   assert.equal(parseLimit('1.234'), null);

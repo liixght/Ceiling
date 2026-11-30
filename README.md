@@ -32,7 +32,7 @@ Then use the browser's "Install app" option if available. **Weekly** comes first
 - Build a day-by-day sheet for the configured week. Multiple items per day are allowed, e.g. breakfast, lunch and dinner.
 - Shows **Allocated / Planned / Spent / Left**. `Left = allocation − unbought planned − actual spent`.
 - **Daily max** starts as `allocation ÷ remaining days`. Once days are planned or bought, it becomes `remaining ÷ unplanned days left`.
-- Plans are a forecast, not spending. They do not affect unallocated money or charts until **Mark** creates the real expense. **Mark planned expense** opens editable amount/date; planned and paid amounts are shown.
+- Plans are a forecast, not spending. They do not affect unallocated money or charts until **Mark** creates the real expense. **Mark planned expense** opens editable amount with readonly planned date; planned and paid amounts are shown.
 - **Log something else** allows unplanned spending in a planned category. It warns and allows; a same-day same-amount match offers to mark the plan item bought.
 - Switching to manual deletes unbought items after confirmation; bought items stay as history.
 - **Copy last week** is per category, only when empty, copies name + amount, maps the same weekday, resets to planned.
@@ -45,7 +45,7 @@ Then use the browser's "Install app" option if available. **Weekly** comes first
 - In **Monthly view**, the budget is the sum of that month's weekly pay entries (a week counts toward the month containing its start date), unless you set an explicit monthly pay amount.
 - Money starts **unallocated**. Use **Allocate** to assign part or all of it to categories; the unallocated remainder stays visible as a number and bar. Spending in allocated categories doesn't reduce unallocated money; uncategorised/unallocated spending does.
 - Category limits in Settings are optional targets. "Use my limits as targets" fills the allocation form from them, but nothing is allocated until you save. Weekly and monthly limits are independent; **nothing is auto-derived**.
-- All default limits, pay values and allocations start at **0**. Pay defaults and per-period entries can be changed.
+- Unset optional money shows **Not Set (-)**, forms use **Not set**, and explicit `0` is distinct. The app budget shows `0` until pay/limits/allocations are set; nothing is auto-derived.
 - When a remainder exists, choose **Invest in savings** or **Roll over**. The existing rollover setting decides the default if you don't choose; an explicit choice always wins. Rolled-over money is added to the next period's budget.
 - A dependency-free **spending mix donut** shows actual spend by category (refunds netted out), with a legend and percentages.
 
