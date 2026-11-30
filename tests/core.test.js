@@ -7,7 +7,7 @@ import {
   weekStartFor, weekRange, shiftPeriod, expensesForPeriod, periodRange, daysLeft,
   defaultDateForPeriod, isWeekStart, weeksInMonth, payFor, carryIn,
   periodBudget, allocatedFor, allocationFor, unallocatedFor, decideRemainder,
-  remainderDecision, periodTag, plannedFor, dailyPlanMax
+  remainderDecision, periodTag, plannedFor, dailyPlanMax, plannedExpenseFor
 } from '../core.js';
 import { THEMES, themeById, themeSwatches } from '../themes.js';
 
@@ -422,6 +422,32 @@ test('normalize sanitizes weekly plans and preserves bought plan history', () =>
   assert.equal(s.plans['2026-11-29'].a.items[1].actualAmt, 3500);
   assert.ok(!s.plans.nope);
   assert.equal(plannedFor(s, '2026-11-29', 'a'), 2800);
+});
+
+test('plannedExpenseFor detects an active plan from the selected date and day items', () => {
+  const s = normalize({
+    categories: [{ id: 'food', name: 'Food', limit: 0 }],
+    allocations: { week: { '2026-11-29': { food: 100 } }, month: {} },
+    plans: {
+      '2026-11-29': {
+        food: {
+          active: true,
+          items: [
+            { id: 'p1', name: 'Lunch', amt: 10, date: '2026-11-30', status: 'planned' },
+            { id: 'p2', name: 'Dinner', amt: 15, date: '2026-12-01', status: 'planned' }
+          ]
+        }
+      }
+    }
+  });
+  const today = plannedExpenseFor(s, '2026-11-30', 'food', 0);
+  assert.equal(today.active, true);
+  assert.equal(today.week, '2026-11-29');
+  assert.deepEqual(today.items.map(x => x.name), ['Lunch']);
+  const emptyDay = plannedExpenseFor(s, '2026-12-02', 'food', 0);
+  assert.equal(emptyDay.active, true);
+  assert.deepEqual(emptyDay.items, []);
+  assert.equal(plannedExpenseFor(s, '2026-11-30', 'other', 0).active, false);
 });
 
 test('dailyPlanMax starts at allocation ÷ remaining days then recalculates', () => {

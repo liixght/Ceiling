@@ -427,6 +427,12 @@ export function planItemsFor(state, week, catId, date = null) {
   const plan = planFor(state, week, catId);
   return (plan?.items || []).filter(item => !date || item.date === date);
 }
+export function plannedExpenseFor(state, date, catId, weekStart = 0) {
+  if (!validDate(date) || !catId) return { active: false, week: '', items: [] };
+  const week = weekStartFor(date, weekStart);
+  const active = planIsActive(state, week, catId);
+  return { active, week, items: active ? planItemsFor(state, week, catId, date) : [] };
+}
 export const plannedFor = (state, week, catId) => round2(planItemsFor(state, week, catId)
   .filter(item => item.status !== 'bought')
   .reduce((total, item) => total + num(item.amt), 0));

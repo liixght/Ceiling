@@ -62,6 +62,7 @@ check(core.includes('weeklyDefault: null') && core.includes('limit: null'), 'uns
 check(app.includes('function planHTML') && app.includes('function openCategoryDialog'), 'weekly category planner is missing');
 check(app.includes('Mark planned expense') && app.includes('openMarkPlan'), 'mark-planned flow is missing');
 check(app.includes('Log something else') && app.includes('Copy last week'), 'unplanned and copy-week planning actions are missing');
+check(app.includes('This is a planned category') && app.includes('normal.hidden = isPlanned') && app.includes('plannedExpenseFor'), 'planned-category Add expense mode is missing');
 check(app.includes('Unbought planned items will be deleted'), 'switch-to-manual warning is missing');
 check(app.includes('Weekly planning'), 'help must document weekly planning');
 check(app.includes('NOT_SET') && app.includes('Not Set (-)'), 'not-set display is missing');
@@ -69,6 +70,7 @@ check(app.includes('role="switch"'), 'custom sliders are missing');
 check(!app.includes('data-addcat') && !app.includes('row-add'), 'category quick-add plus button must be removed');
 check(!app.includes('tab=\'category\''), 'category history tab must be removed');
 const css = read('styles.css');
+check(css.includes('[hidden]{display:none!important}'), 'hidden sections must not be overridden by layout CSS');
 check(css.includes('.theme-name{') && css.includes('.swatches i{'), 'theme picker styles are missing');
 check(css.includes('.tut-step{') && css.includes('#helpdlg details{'), 'tutorial/help styles are missing');
 check(css.includes('.settings-actions{position:sticky'), 'settings actions must stay visible');

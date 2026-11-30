@@ -5,7 +5,7 @@ import {
   weekStartFor, shiftPeriod, expensesForPeriod,
   periodLabel, defaultDateForPeriod, isWeekStart, payFor, carryIn, periodBudget, allocatedFor,
   allocationFor, unallocatedFor, decideRemainder, remainderDecision,
-  planFor, planIsActive, planItemsFor, plannedFor, plannedForMonth, planItemsForPeriod,
+  planFor, planIsActive, planItemsFor, plannedExpenseFor, plannedFor, plannedForMonth, planItemsForPeriod,
   planItemById, dailyPlanMax, hasAllocation
 } from './core.js';
 import { THEMES, themeById, applyTheme, themeSwatches } from './themes.js';
@@ -471,7 +471,7 @@ function copyLastWeek(week, catId) {
 
 function openExpense(id, preCat, forceManual = false) {
   const e = id ? state.expenses.find(x => x.id === id) : null;
-  let manualOverride = false;
+  let manualOverride = forceManual;
   const cat = e ? e.cat : (preCat === undefined || preCat === null ? (state.categories[0] || {}).id || '' : preCat === '__none__' ? '' : preCat);
   const date = e ? e.date : defaultDateForPeriod(view, period, state.weekStart);
   const type = e?.type === 'refund' ? 'refund' : 'expense';
@@ -489,10 +489,10 @@ function openExpense(id, preCat, forceManual = false) {
         ${state.categories.map(c => `<label class="chip" data-cat-id="${esc(c.id)}"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id === cat ? 'checked' : ''}><span>${esc(c.name)}</span></label>`).join('')}
       </div>
       <input name="note" placeholder="Note (optional)" maxlength="80" aria-label="Note" value="${esc(e?.note || '')}">
+      <label class="field">Date<input name="date" type="date" aria-label="Date" required value="${esc(date)}"${e?.planId ? ' readonly' : ''}></label>
     </div>
-    <label class="field">Date<input name="date" type="date" aria-label="Date" required value="${esc(date)}"${e?.planId ? ' readonly' : ''}></label>
     <div id="planned-fields" hidden>
-      <p class="note" id="planned-head"></p>
+      <p class="note" id="planned-head" aria-live="polite"></p>
       <div id="planned-list"></div>
       <button type="button" class="ghost" id="log-else">Log something else</button>
     </div>
@@ -515,8 +515,9 @@ function openExpense(id, preCat, forceManual = false) {
   $('#cancel').onclick = closeDlg;
 
   const selectedCat = () => f.querySelector('input[name=cat]:checked')?.value ?? '';
+  const selectedPlan = () => plannedExpenseFor(state, dateInput.value, selectedCat(), state.weekStart);
   const weekForDate = () => weekStartFor(dateInput.value, state.weekStart);
-  const plannedMode = () => !e && !manualOverride && view === 'week' && planIsActive(state, weekForDate(), selectedCat());
+  const plannedMode = () => !e && !manualOverride && selectedPlan().active;
   const showPlanned = () => {
     const isPlanned = plannedMode();
     normal.hidden = isPlanned;
@@ -524,9 +525,8 @@ function openExpense(id, preCat, forceManual = false) {
     saveButton.hidden = isPlanned;
     warnBox.hidden = true;
     if (!isPlanned) return;
-    const week = weekForDate();
     const catId = selectedCat();
-    const items = planItemsFor(state, week, catId, dateInput.value);
+    const items = selectedPlan().items;
     plannedHead.textContent = `This is a planned category · ${catName(state, catId)} planned for ${formatDayLabel(dateInput.value)}`;
     plannedList.innerHTML = items.length
       ? items.map(item => `<div class="plan-item"><div class="plan-item-main"><span>${esc(item.name)}</span><small>${fmt(item.amt)}${item.status === 'bought' ? ` · paid ${fmt(item.actualAmt)}` : ''}</small></div>${item.status === 'bought' ? '<span class="plan-status">Bought</span>' : `<button type="button" class="ghost" data-mark-plan="${esc(item.id)}">Mark planned expense</button>`}</div>`).join('')
@@ -567,7 +567,7 @@ function openExpense(id, preCat, forceManual = false) {
       type: d.get('type') === 'refund' ? 'refund' : 'expense'
     };
     const weekForExpense = weekStartFor(dateValue, state.weekStart);
-    const manualPlanned = !e && view === 'week' && manualOverride && planIsActive(state, weekForExpense, rec.cat);
+    const manualPlanned = !e && manualOverride && planIsActive(state, weekForExpense, rec.cat);
     if (manualPlanned && !force) {
       const match = planItemsFor(state, weekForExpense, rec.cat, dateValue)
         .find(item => item.status !== 'bought' && item.amt === rec.amt);
@@ -622,7 +622,8 @@ function openExpense(id, preCat, forceManual = false) {
     const b = ev.target.closest('[data-mark-plan]');
     if (b) openMarkPlan(weekForDate(), selectedCat(), b.dataset.markPlan);
   };
-  f.onchange = () => { showPlanned(); };
+  f.addEventListener('change', showPlanned);
+  f.addEventListener('input', ev => { if (ev.target === dateInput) showPlanned(); });
   f.onsubmit = ev => { ev.preventDefault(); saveExpense(false); };
   dlg.showModal();
   showPlanned();

@@ -37,7 +37,7 @@ Then use the browser's "Install app" option if available. **Weekly** comes first
 - Switching to manual deletes unbought items after confirmation; bought items stay as history.
 - **Copy last week** is per category, only when empty, copies name + amount, maps the same weekday, resets to planned.
 - Couldn’t buy an item? Delete it.
-- **Monthly view** shows a read-only planned total and planned items in History. Plans are weekly-only.
+- **Monthly view** shows a read-only planned total and planned items in History. Plans are weekly-only; Add expense still finds the active weekly plan for the selected day.
 
 ## Pay, allocations and unallocated money
 

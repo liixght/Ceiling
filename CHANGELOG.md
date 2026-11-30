@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.5.2
+
+- Add expense now detects the active weekly plan for the selected day in both Weekly and Monthly views.
+- Planned categories hide the amount/date form and Save button, and show the day's plan items with **Mark planned expense**.
+- Restored explicit **Log something else** entry from the planner.
+- Added a hard `[hidden]` style so hidden form sections cannot be shown by other CSS.
+- Bumped the service-worker cache to `ceiling-v15`.
+
 ## 3.5.1
 
 - Renamed `Set pay`/`Set Pay` to `Set Budget`.
