@@ -471,12 +471,11 @@ function copyLastWeek(week, catId) {
 
 function openExpense(id, preCat, forceManual = false) {
   const e = id ? state.expenses.find(x => x.id === id) : null;
-  let manualOverride = forceManual;
+  let manualOverride = false;
   const cat = e ? e.cat : (preCat === undefined || preCat === null ? (state.categories[0] || {}).id || '' : preCat === '__none__' ? '' : preCat);
   const date = e ? e.date : defaultDateForPeriod(view, period, state.weekStart);
   const type = e?.type === 'refund' ? 'refund' : 'expense';
-  const repeatUnit = view === 'week' ? 'week' : 'month';
-  dlg.innerHTML = `<form id="f" autocomplete="off">
+  dlg.innerHTML = `<form id="f" autocomplete="off" noValidate>
     <h2 id="dlg-title">${e ? 'Edit expense' : 'Add expense'}</h2>
     <p class="err" id="err" role="alert"></p>
     <div id="normal-fields">
@@ -498,7 +497,6 @@ function openExpense(id, preCat, forceManual = false) {
       <button type="button" class="ghost" id="log-else">Log something else</button>
     </div>
     <div id="plan-warning" class="warnbox" hidden></div>
-    ${e ? '' : `<label class="switch-row" id="repeat-row"><span>Repeat every ${repeatUnit} from this date</span><button type="button" class="switch" role="switch" aria-checked="false" id="repeat-switch" aria-label="Repeat every ${repeatUnit}"><span class="track"></span></button><input type="hidden" name="repeat" value="0"></label>`}
     <div class="actions">
       ${e ? '<button type="button" class="danger" id="del">Delete</button>' : ''}
       <button type="button" class="ghost" id="cancel">Cancel</button>
@@ -513,7 +511,6 @@ function openExpense(id, preCat, forceManual = false) {
   const plannedList = $('#planned-list');
   const saveButton = $('#save');
   const warnBox = $('#plan-warning');
-  const repeatRow = $('#repeat-row');
   const dateInput = f.elements.date;
   $('#cancel').onclick = closeDlg;
 
@@ -525,13 +522,12 @@ function openExpense(id, preCat, forceManual = false) {
     normal.hidden = isPlanned;
     plannedBox.hidden = !isPlanned;
     saveButton.hidden = isPlanned;
-    if (repeatRow) repeatRow.hidden = isPlanned;
     warnBox.hidden = true;
     if (!isPlanned) return;
     const week = weekForDate();
     const catId = selectedCat();
     const items = planItemsFor(state, week, catId, dateInput.value);
-    plannedHead.textContent = `${catName(state, catId)} planned for ${formatDayLabel(dateInput.value)}`;
+    plannedHead.textContent = `This is a planned category · ${catName(state, catId)} planned for ${formatDayLabel(dateInput.value)}`;
     plannedList.innerHTML = items.length
       ? items.map(item => `<div class="plan-item"><div class="plan-item-main"><span>${esc(item.name)}</span><small>${fmt(item.amt)}${item.status === 'bought' ? ` · paid ${fmt(item.actualAmt)}` : ''}</small></div>${item.status === 'bought' ? '<span class="plan-status">Bought</span>' : `<button type="button" class="ghost" data-mark-plan="${esc(item.id)}">Mark planned expense</button>`}</div>`).join('')
       : '<p class="empty sm">Nothing planned for this day.</p>';
@@ -595,14 +591,7 @@ function openExpense(id, preCat, forceManual = false) {
       if (commit(next, 'Expense saved')) closeDlg();
     } else {
       const next = { ...state, expenses: [...state.expenses, { id: uid(), ...rec }] };
-      if (d.get('repeat') === '1') {
-        next.recurring = [...state.recurring, {
-          id: uid(), cat: rec.cat, amt: rec.amt, note: rec.note,
-          freq: repeatUnit, day: Number(dateValue.slice(8, 10)),
-          startMonth: dateValue.slice(0, 7), startDate: dateValue
-        }];
-      }
-      if (commit(next, d.get('repeat') === '1' ? `Added — repeats ${repeatUnit}ly` : 'Expense added')) closeDlg();
+      if (commit(next, 'Expense added')) closeDlg();
     }
   };
 
@@ -634,14 +623,6 @@ function openExpense(id, preCat, forceManual = false) {
     if (b) openMarkPlan(weekForDate(), selectedCat(), b.dataset.markPlan);
   };
   f.onchange = () => { showPlanned(); };
-  if ($('#repeat-switch')) $('#repeat-switch').onclick = () => {
-    const sw = $('#repeat-switch');
-    const on = sw.getAttribute('aria-checked') === 'true';
-    sw.setAttribute('aria-checked', String(!on));
-    sw.classList.toggle('on', !on);
-    const hidden = f.querySelector('input[name=repeat]');
-    if (hidden) hidden.value = on ? '0' : '1';
-  };
   f.onsubmit = ev => { ev.preventDefault(); saveExpense(false); };
   dlg.showModal();
   showPlanned();
@@ -1052,7 +1033,7 @@ function openHelp() {
   dlg.innerHTML = `<form id="helpdlg" autocomplete="off">
     <h2 id="dlg-title">Help</h2>
     <p class="note">Anything not in the quick tutorial is here.</p>
-    <details open><summary>Logging expenses</summary><p>Tap <b>+ Add expense</b> to log one. Tap any row in History to edit or delete it. Mark a refund to subtract it; use the repeat switch for a standing entry. It repeats weekly in Weekly view and monthly in Monthly view. Manual logging is always allowed.</p></details>
+    <details open><summary>Logging expenses</summary><p>Tap <b>+ Add expense</b> to log one. Tap any row in History to edit or delete it. Mark a refund to subtract it. Manual logging is always allowed; planned categories show today’s plan first and allow unplanned entries with a warning.</p></details>
     <details open><summary>Weekly planning</summary><p>Only in <b>Weekly</b> view, tap a category and turn on <b>Plan mode</b> with the slider. The category dialog is not full-screen; it shows name, week switcher, editable allocated amount, planned/spent/left, plan slider, and quick-add in manual mode. No history is duplicated. You must allocate money to the category first. Add name + amount items to any day; breakfast, lunch and dinner can be separate. <b>Allocated / Planned / Spent / Left</b> shows what fits. The daily max starts as allocation ÷ remaining days, then becomes remaining ÷ unplanned days left as days are planned or bought. <b>Mark</b> opens editable amount with readonly planned date and creates the real expense; planned + spent warns over budget but allows it. <b>Log something else</b> lets unplanned spending in, with an outside-plan warning and a same-day same-amount match check. Switching to manual deletes unbought items after confirmation; bought items stay. <b>Copy last week</b> is per category, only when empty, copies name + amount onto the same weekday. Plans are weekly-only and not a repeating series. Monthly view shows a read-only planned total and planned items in History.</p></details>
     <details><summary>Browsing</summary><p>The <b>History</b> tab lists entries. Search filters notes and category names. Tap a category on the budget screen to drill into it; use <b>Show more</b> for older entries. Planned items appear with a <b>Planned</b> badge and are not actual spending.</p></details>
     <details><summary>Reading the numbers</summary><p>The hero shows pay plus any rollover, daily pace and the change from the previous period. The donut shows actual spend by category, with refunds netted out and percentages in the legend. Plans are shown separately and only count as spent after being marked bought.</p></details>
