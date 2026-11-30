@@ -29,6 +29,8 @@ const html = read('index.html');
 check(html.includes('<script type="module" src="app.js"></script>'), 'index.html must load app.js as a module');
 check(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'index.html should not contain inline scripts');
 check(html.includes('data-period="week"') && html.includes('data-period="month"'), 'period switch is missing from the shell');
+check(html.indexOf('data-period="week"') < html.indexOf('data-period="month"'), 'weekly period must come first');
+check(html.includes('id="markdlg"'), 'mark-planned confirmation dialog is missing');
 
 const app = read('app.js');
 check(!/income\[period\]/.test(app), 'pay dialog must use weekly/monthly income keys, not week/month');
@@ -60,11 +62,22 @@ check(app.includes('Repeat every ${repeatUnit}'), 'repeat label must follow the 
 check(app.includes('freq: repeatUnit'), 'recurring entries must store weekly or monthly frequency');
 check(app.includes('class="switch"'), 'repeat control must use the custom switch');
 
+const core = read('core.js');
+check(!app.includes('4.33') && !core.includes('4.33'), 'weekly limits must not be auto-derived with ÷4.33');
+check(!app.includes('monthlyToWeekly') && !core.includes('monthlyToWeekly'), 'monthly-to-weekly derivation must be removed');
+check(core.includes("period: 'week'") && core.includes('plans: {}'), 'weekly default and plan store are missing');
+check(app.includes('function planHTML') && app.includes('data-plan-on'), 'weekly category planner is missing');
+check(app.includes('Mark planned expense') && app.includes('openMarkPlan'), 'mark-planned flow is missing');
+check(app.includes('Log something else') && app.includes('Copy last week'), 'unplanned and copy-week planning actions are missing');
+check(app.includes('Unbought planned items will be deleted'), 'switch-to-manual warning is missing');
+check(app.includes('Weekly planning'), 'help must document weekly planning');
+
 const css = read('styles.css');
 check(css.includes('.theme-name{') && css.includes('.swatches i{'), 'theme picker styles are missing');
 check(css.includes('.tut-step{') && css.includes('#helpdlg details{'), 'tutorial/help styles are missing');
 check(css.includes('.settings-actions{position:sticky'), 'settings actions must stay visible');
 check(css.includes('.switch .track::after{'), 'repeat switch styles are missing');
+check(css.includes('.plan-summary{') && css.includes('.plan-days{'), 'weekly planner styles are missing');
 
 if (problems.length) {
   console.error('Checks failed:');

@@ -161,3 +161,30 @@ dialog input[type=checkbox]{width:auto;height:auto;padding:0;margin:8px 0 10px;a
 .switch input:checked+.track{background:var(--accent)}
 .switch input:checked+.track::after{transform:translateX(22px);background:var(--on-accent)}
 .switch input:focus-visible+.track{outline:2px solid var(--accent);outline-offset:3px}
+
+.plan-card{margin-bottom:16px}
+.plan-summary{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0;font-size:.86rem}
+.plan-summary span{display:block;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--muted)}
+.plan-summary b{display:block;color:var(--ink);font-size:1rem;margin-top:2px}
+.plan-summary .over{color:var(--over)}
+.plan-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.plan-days{display:grid;gap:10px;margin-top:10px}
+.plan-day{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--bg)}
+.plan-day-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-weight:700}
+.plan-item{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.plan-item-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.plan-item-main span{font-weight:700;overflow-wrap:anywhere}
+.plan-item-main small{color:var(--muted)}
+.plan-item-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.plan-item-actions .danger{color:var(--over)}
+.plan-status{color:var(--ok);font-weight:700;font-size:.85rem}
+.plan-badge{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:.72rem;font-weight:800;vertical-align:middle}
+.plan-mark{margin-right:4px;color:var(--ok)}
+.chip.planned{border-color:var(--accent)}
+.item.planned{border-style:dashed}
+.item.planned .planned{color:var(--accent);font-weight:700}
+.warnbox{margin:10px 0;padding:12px;border:1px solid var(--warn);border-radius:12px;background:var(--bg);color:var(--ink);font-size:.9rem}
+.warnbox p{margin:0 0 8px}
+.plan-history{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);color:var(--muted);font-size:.86rem}
+@media (min-width:600px){.plan-days{grid-template-columns:repeat(2,1fr)}}
+

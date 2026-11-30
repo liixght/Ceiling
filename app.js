@@ -2,9 +2,11 @@ import {
   KEY, uid, ym, todayStr, addDays, num, round2, validDate, parseAmount, parseLimit, defaults, normalize,
   catName, limitFor, sum, byCategory, status, shiftMonth, dateInMonth,
   daysLeft, materialize, insights, csvFor, exportEnvelope, parseBackup, mergeStates,
-  monthlyToWeekly, weekStartFor, shiftPeriod, expensesForPeriod,
+  weekStartFor, shiftPeriod, expensesForPeriod,
   periodLabel, defaultDateForPeriod, isWeekStart, payFor, carryIn, periodBudget, allocatedFor,
-  allocationFor, unallocatedFor, decideRemainder, remainderDecision
+  allocationFor, unallocatedFor, decideRemainder, remainderDecision,
+  planFor, planIsActive, planItemsFor, plannedFor, plannedForMonth, planItemsForPeriod,
+  planItemById, dailyPlanMax
 } from './core.js';
 import { THEMES, themeById, applyTheme, themeSwatches } from './themes.js';
 
@@ -27,6 +29,7 @@ let installEvent = null;
 let updateWorker = null;
 
 const dlg = $('#sheet');
+const markDlg = $('#markdlg');
 const closeDlg = () => dlg.close();
 const fmt = n => `${esc(state.currency)}${round2(n).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const fmtAbs = n => `${esc(state.currency)}${round2(Math.abs(n)).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
@@ -167,6 +170,9 @@ function budgetHTML(ex) {
   const prevEx = expensesForPeriod(state.expenses, previous, period, state.weekStart);
   const left = round2(budget - spent);
   const by = byCategory(ex);
+  const plannedTotal = period === 'week'
+    ? round2(state.categories.reduce((total, c) => total + plannedFor(state, view, c.id), 0))
+    : 0;
   const ins = insights(ex, prevEx, by);
   const dl = daysLeft(view, new Date(), period, state.weekStart);
   const pct = budget > 0 ? Math.max(0, Math.min((spent / budget) * 100, 100)) : 0;
@@ -180,6 +186,7 @@ function budgetHTML(ex) {
     <div class="bar"><i class="${status(spent, budget)}" style="width:${pct}%"></i></div>
     <p class="sub">Pay ${fmt(pay)}${carry > 0 ? ` + ${fmt(carry)} rolled over` : ''}</p>
     <p class="sub">${fmt(spent)} spent · ${fmt(allocated)} allocated · ${fmt(Math.max(0, left))} left</p>
+    ${plannedTotal > 0 ? `<p class="sub">${fmt(plannedTotal)} planned this week</p>` : ''}
     ${hint}${extra.join('')}</section>`;
   const unallocWidth = budget > 0 ? Math.min(100, (unallocated / budget) * 100) : 0;
   const choice = decision
@@ -199,10 +206,23 @@ function budgetHTML(ex) {
   const rows = state.categories.map(c => {
     const s = round2(by[c.id] || 0);
     const lim = allocationFor(state, c.id, view, period);
-    const st = status(s, lim);
-    const right = lim > 0 ? (s > lim ? `<span class="left over">${fmt(s - lim)} over</span>` : `<span class="left">${fmt(lim - s)} left</span>`) : `<span class="left">${fmt(s)}</span>`;
-    return `<div class="row"><button class="row-main" data-cat="${esc(c.id)}"><div class="top"><span class="name">${esc(c.name)}</span>${right}</div>
-      ${lim > 0 ? `<div class="bar"><i class="${st}" style="width:${Math.max(0, Math.min((s / lim) * 100, 100))}%"></i></div><p class="meta">${fmt(s)} of ${fmt(lim)} allocated</p>` : ''}</button>
+    const planned = period === 'week' ? plannedFor(state, view, c.id) : 0;
+    const monthPlanned = period === 'month' ? plannedForMonth(state, view, c.id, state.weekStart) : 0;
+    const committed = round2(s + planned);
+    const st = status(committed, lim);
+    const width = lim > 0 ? Math.max(0, Math.min((committed / lim) * 100, 100)) : 0;
+    const rightAmount = period === 'week' ? committed : s;
+    const right = lim > 0
+      ? (rightAmount > lim ? `<span class="left over">${fmt(rightAmount - lim)} over</span>` : `<span class="left">${fmt(lim - rightAmount)} left</span>`)
+      : `<span class="left">${fmt(rightAmount)}</span>`;
+    const plannedBadge = period === 'week' && planIsActive(state, view, c.id) ? '<span class="plan-badge">Planned</span>' : '';
+    const meta = planned > 0
+      ? `<p class="meta">${fmt(s)} spent · ${fmt(planned)} planned · ${fmt(Math.max(0, lim - committed))} left</p>`
+      : period === 'month' && monthPlanned > 0
+        ? `<p class="meta">${fmt(s)} spent · ${fmt(monthPlanned)} planned this month</p>`
+        : lim > 0 ? `<p class="meta">${fmt(s)} of ${fmt(lim)} allocated</p>` : '';
+    return `<div class="row"><button class="row-main" data-cat="${esc(c.id)}"><div class="top"><span class="name">${esc(c.name)} ${plannedBadge}</span>${right}</div>
+      ${lim > 0 ? `<div class="bar"><i class="${st}" style="width:${width}%"></i></div>` : ''}${meta}</button>
       <button class="row-add" data-addcat="${esc(c.id)}" aria-label="Add ${esc(c.name)} expense">+</button></div>`;
   }).join('');
   const orphan = ex.filter(e => !state.categories.some(c => c.id === e.cat));
@@ -238,8 +258,15 @@ function listHTML(ex, isCategory) {
   }
   const q = search.trim().toLowerCase();
   if (q) items = items.filter(e => `${catName(state, e.cat)} ${e.note || ''} ${fmt(e.amt)} ${e.type === 'refund' ? 'refund' : ''}`.toLowerCase().includes(q));
-  items = [...items].reverse().sort((a, b) => b.date.localeCompare(a.date));
-  const shown = items.slice(0, historyLimit);
+  let plannedItems = planItemsForPeriod(state, view, period, state.weekStart)
+    .filter(item => item.status !== 'bought')
+    .map(item => ({ ...item, kind: 'plan', note: item.name, amt: item.amt }));
+  if (isCategory) plannedItems = plannedItems.filter(item => activeCat === '' ? false : item.cat === activeCat);
+  if (q) plannedItems = plannedItems.filter(item => `${catName(state, item.cat)} ${item.name} ${fmt(item.amt)}`.toLowerCase().includes(q));
+  const entries = [...items.map(e => ({ ...e, kind: 'expense' })), ...plannedItems]
+    .reverse()
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const shown = entries.slice(0, historyLimit);
   const head = isCategory ? `<div class="viewhead"><button class="icon" id="back" aria-label="Back to budget">&#8249;</button><h2>${esc(activeCat === '' ? 'Uncategorised' : catName(state, activeCat))}</h2></div>` : '';
   let out = '';
   let last = '';
@@ -248,13 +275,17 @@ function listHTML(ex, isCategory) {
       last = e.date;
       out += `<p class="day">${new Date(`${e.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</p>`;
     }
+    if (e.kind === 'plan') {
+      out += `<button class="item planned" data-plan-open="${esc(e.week)}" data-cat="${esc(e.cat)}"><span>${esc(catName(state, e.cat))}<small>${esc(e.name)}</small><small class="planned">Planned</small></span><b>${fmt(e.amt)}</b></button>`;
+      continue;
+    }
     const rec = e.recurringId ? state.recurring.find(r => r.id === e.recurringId) : null;
     const repeat = rec ? `<small>Repeats ${rec.freq === 'week' ? 'weekly' : 'monthly'}</small>` : '';
     out += `<button class="item" data-id="${esc(e.id)}"><span>${esc(catName(state, e.cat))}${e.note ? `<small>${esc(e.note)}</small>` : ''}${repeat}</span><b class="${e.type === 'refund' ? 'refund' : ''}">${fmtSigned(e)}</b></button>`;
   }
-  if (items.length > shown.length) out += `<button class="more" id="more">Show ${Math.min(30, items.length - shown.length)} more of ${items.length}</button>`;
-  if (!items.length) out = `<p class="empty">${q ? 'No matching expenses.' : isCategory ? `Nothing logged here this ${period}.` : `Nothing logged this ${period}. Tap Add expense to log your first one.`}</p>`;
-  return head + out;
+  if (entries.length > shown.length) out += `<button class="more" id="more">Show ${Math.min(30, entries.length - shown.length)} more of ${entries.length}</button>`;
+  if (!entries.length) out = `<p class="empty">${q ? 'No matching expenses or plans.' : isCategory ? `Nothing logged or planned here this ${period}.` : `Nothing logged or planned this ${period}. Tap Add expense to log your first one.`}</p>`;
+  return head + (isCategory ? planHTML(activeCat, ex) : '') + out;
 }
 
 function ensureMonth(month) {
@@ -267,48 +298,294 @@ function ensureWeek(week) {
   if (r.changed && persist(r.state)) state = r.state;
 }
 
-function openExpense(id, preCat) {
+function formatDayLabel(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00`);
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function planHTML(catId, ex) {
+  if (period !== 'week' || !catId) return '';
+  const week = view;
+  const plan = planFor(state, week, catId);
+  const active = plan?.active === true;
+  const items = plan?.items || [];
+  const allocation = allocationFor(state, catId, week, 'week');
+  const spent = sum(ex.filter(e => e.cat === catId));
+  const planned = plannedFor(state, week, catId);
+  const left = round2(allocation - planned - spent);
+  const max = dailyPlanMax(state, week, catId, allocation);
+  const previous = shiftPeriod(week, -1, 'week', state.weekStart);
+  const canCopy = active && !items.length && planItemsFor(state, previous, catId).length > 0;
+  const summary = `<div class="plan-summary">
+      <span><b>${fmt(allocation)}</b> allocated</span>
+      <span><b>${fmt(planned)}</b> planned</span>
+      <span><b>${fmt(spent)}</b> spent</span>
+      <span><b class="${left < 0 ? 'over' : ''}">${fmt(left)}</b> left</span>
+    </div>`;
+  if (!active) {
+    const disabled = allocation <= 0 ? 'disabled' : '';
+    const title = allocation <= 0 ? 'Allocate money to this category first' : `Max ${fmt(max.amount)} per day · ${fmt(max.remaining)} left`;
+    const history = items.length ? `<div class="plan-history"><h4>Bought this week</h4>${items.map(item => `<p>${esc(item.name)} · planned ${fmt(item.amt)} · paid ${fmt(item.actualAmt)}</p>`).join('')}</div>` : '';
+    return `<section class="card plan-card"><h3>Plan week</h3>${summary}
+      <button type="button" class="ghost" data-plan-on="${esc(catId)}" title="${esc(title)}" ${disabled}>Plan Out</button>
+      <p class="note">${allocation <= 0 ? 'Allocate money to this category first.' : `About ${fmt(max.amount)} a day for ${max.days} day${max.days === 1 ? '' : 's'}.`}</p>${history}</section>`;
+  }
+  const days = Array.from({ length: 7 }, (_, i) => addDays(week, i)).map(date => {
+    const dayItems = items.filter(item => item.date === date);
+    const dayTotal = round2(dayItems.reduce((total, item) => total + num(item.amt), 0));
+    return `<div class="plan-day"><div class="plan-day-head"><span>${esc(formatDayLabel(date))}</span><b>${fmt(dayTotal)}</b></div>
+      ${dayItems.length ? dayItems.map(item => `<div class="plan-item">
+          <div class="plan-item-main"><span>${esc(item.name)}</span><small>${item.status === 'bought'
+            ? `planned ${fmt(item.amt)} · paid ${fmt(item.actualAmt)}`
+            : fmt(item.amt)}</small></div>
+          <div class="plan-item-actions">${item.status === 'bought'
+            ? '<span class="plan-status">Bought</span>'
+            : `<button type="button" class="ghost" data-plan-mark="${esc(item.id)}" data-week="${esc(week)}" data-cat="${esc(catId)}">Mark</button>
+               <button type="button" class="ghost" data-plan-edit="${esc(item.id)}" data-week="${esc(week)}" data-cat="${esc(catId)}">Edit</button>
+               <button type="button" class="ghost danger" data-plan-del="${esc(item.id)}" data-week="${esc(week)}" data-cat="${esc(catId)}">Delete</button>`}</div>
+        </div>`).join('') : '<p class="empty sm">No plans.</p>'}
+      <button type="button" class="ghost" data-plan-add="${esc(date)}" data-week="${esc(week)}" data-cat="${esc(catId)}">+ Add item</button></div>`;
+  }).join('');
+  return `<section class="card plan-card"><h3>Plan week</h3>${summary}
+    <div class="plan-actions">
+      <button type="button" class="ghost" data-plan-copy="${esc(catId)}" ${canCopy ? '' : 'disabled'}>Copy last week</button>
+      <button type="button" class="ghost" data-plan-manual="${esc(catId)}">Log something else</button>
+      <button type="button" class="ghost" data-plan-off="${esc(catId)}">Switch to manual</button>
+    </div>
+    <p class="note" title="Remaining ÷ unplanned days left">About ${fmt(max.amount)} a day · ${fmt(max.remaining)} left · ${max.days} unplanned day${max.days === 1 ? '' : 's'} left</p>
+    <div class="plan-days">${days}</div></section>`;
+}
+
+function switchPlanOn(catId) {
+  const week = view;
+  const allocation = allocationFor(state, catId, week, 'week');
+  if (allocation <= 0) return;
+  const spent = sum(expensesForPeriod(state.expenses, week, 'week', state.weekStart).filter(e => e.cat === catId));
+  if (spent > 0 && !confirm(`${catName(state, catId)} already has ${fmt(spent)} spent this week. It will count against the plan. Continue?`)) return;
+  const existing = planFor(state, week, catId) || { active: false, items: [] };
+  const plans = clone(state.plans || {});
+  plans[week] = { ...(plans[week] || {}), [catId]: { active: true, items: existing.items || [] } };
+  commit({ ...state, plans }, 'Plan week enabled');
+}
+
+function switchPlanOff(catId) {
+  const week = view;
+  const plan = planFor(state, week, catId);
+  if (!plan) return;
+  const unbought = plan.items.filter(item => item.status !== 'bought').length;
+  if (unbought && !confirm('Unbought planned items will be deleted. Bought items stay as history. Continue?')) return;
+  const plans = clone(state.plans || {});
+  const row = { ...(plans[week] || {}) };
+  const items = plan.items.filter(item => item.status === 'bought');
+  if (items.length) row[catId] = { active: false, items };
+  else delete row[catId];
+  plans[week] = row;
+  if (!Object.keys(row).length) delete plans[week];
+  commit({ ...state, plans }, 'Plan week disabled');
+}
+
+function openPlanItem(week, catId, itemId = null, date = null) {
+  const plan = planFor(state, week, catId) || { active: true, items: [] };
+  const item = itemId ? plan.items.find(x => x.id === itemId) : null;
+  if (item?.status === 'bought') return;
+  const allocation = allocationFor(state, catId, week, 'week');
+  const end = addDays(week, 6);
+  const itemDate = item?.date || date || week;
+  dlg.innerHTML = `<form id="plan-form" autocomplete="off">
+    <h2 id="dlg-title">${item ? 'Edit planned item' : 'Add planned item'}</h2>
+    <label class="field">Name<input name="name" maxlength="80" required value="${esc(item?.name || '')}"></label>
+    <label class="field">Amount<input name="amt" inputmode="decimal" required placeholder="0" value="${esc(String(item?.amt ?? ''))}"></label>
+    <label class="field">Date<input name="date" type="date" required min="${esc(week)}" max="${esc(end)}" value="${esc(itemDate)}"></label>
+    <p class="err" id="err" role="alert"></p>
+    <div class="actions"><button type="button" class="ghost" id="cancel">Cancel</button><button class="primary">Save</button></div></form>`;
+  const form = $('#plan-form');
+  $('#cancel').onclick = closeDlg;
+  form.onsubmit = ev => {
+    ev.preventDefault();
+    const d = new FormData(form);
+    const name = String(d.get('name') || '').trim().slice(0, 80);
+    const amt = parseAmount(d.get('amt'));
+    const dateValue = String(d.get('date') || '');
+    const err = $('#err');
+    if (!name) { err.textContent = 'Enter what you plan to buy.'; return; }
+    if (amt === null) { err.textContent = 'Enter a positive amount with at most 2 decimals.'; return; }
+    if (!validDate(dateValue)) { err.textContent = 'Enter a valid date.'; return; }
+    const currentPlanned = plannedFor(state, week, catId);
+    const base = currentPlanned - (item ? num(item.amt) : 0);
+    const spent = sum(expensesForPeriod(state.expenses, week, 'week', state.weekStart).filter(e => e.cat === catId));
+    if (base + spent + amt > allocation && !confirm(`This will put ${catName(state, catId)} over its ${fmt(allocation)} allocation. Save anyway?`)) return;
+    const items = [...(plan.items || [])];
+    if (itemId) {
+      const idx = items.findIndex(x => x.id === itemId);
+      if (idx >= 0) items[idx] = { ...items[idx], name, amt, date: dateValue };
+    } else {
+      items.push({ id: uid(), name, amt, date: dateValue, status: 'planned' });
+    }
+    const plans = clone(state.plans || {});
+    plans[week] = { ...(plans[week] || {}), [catId]: { active: true, items } };
+    if (commit({ ...state, plans }, item ? 'Plan updated' : 'Plan added')) closeDlg();
+  };
+  dlg.showModal();
+  form.elements.name.focus();
+}
+
+function openMarkPlan(week, catId, itemId) {
+  const found = planItemById(state, itemId);
+  if (!found || found.item.status === 'bought') return;
+  const { item } = found;
+  const end = addDays(week, 6);
+  markDlg.innerHTML = `<form id="mark-form" autocomplete="off">
+    <h2 id="mark-title">Mark planned expense</h2>
+    <p class="note">${esc(item.name)} · planned ${fmt(item.amt)}</p>
+    <label class="field">Amount<input name="amt" inputmode="decimal" required value="${esc(String(item.amt))}"></label>
+    <label class="field">Date<input name="date" type="date" required min="${esc(week)}" max="${esc(end)}" value="${esc(item.date)}"></label>
+    <p class="err" id="mark-err" role="alert"></p>
+    <div class="actions"><button type="button" class="ghost" id="mark-cancel">Cancel</button><button class="primary">Mark as bought</button></div></form>`;
+  const form = $('#mark-form');
+  $('#mark-cancel').onclick = () => markDlg.close();
+  form.onsubmit = ev => {
+    ev.preventDefault();
+    const d = new FormData(form);
+    const amt = parseAmount(d.get('amt'));
+    const dateValue = String(d.get('date') || '');
+    const err = $('#mark-err');
+    if (amt === null) { err.textContent = 'Enter a positive amount with at most 2 decimals.'; return; }
+    if (!validDate(dateValue)) { err.textContent = 'Enter a valid date.'; return; }
+    const allocation = allocationFor(state, found.cat, found.week, 'week');
+    const currentPlanned = plannedFor(state, found.week, found.cat);
+    const spent = sum(expensesForPeriod(state.expenses, found.week, 'week', state.weekStart).filter(e => e.cat === found.cat));
+    const committed = round2(currentPlanned - num(item.amt) + spent + amt);
+    if (committed > allocation && !confirm(`This will put ${catName(state, found.cat)} over its ${fmt(allocation)} allocation. Mark as bought anyway?`)) return;
+    const expenseId = uid();
+    const plans = clone(state.plans || {});
+    const plan = plans[found.week]?.[found.cat];
+    if (plan) {
+      plan.items = plan.items.map(x => x.id === itemId
+        ? { ...x, status: 'bought', actualAmt: amt, actualDate: dateValue, expenseId }
+        : x);
+    }
+    const expense = { id: expenseId, cat: found.cat, amt, note: item.name, date: dateValue, type: 'expense', planId: itemId };
+    if (commit({ ...state, expenses: [...state.expenses, expense], plans }, 'Marked bought')) {
+      markDlg.close();
+      if (dlg.open) dlg.close();
+    }
+  };
+  markDlg.showModal();
+  form.elements.amt.focus();
+}
+
+function copyLastWeek(catId) {
+  const week = view;
+  const previous = shiftPeriod(week, -1, 'week', state.weekStart);
+  const current = planFor(state, week, catId);
+  if (current?.items?.length) return;
+  const prev = planFor(state, previous, catId);
+  if (!prev?.items?.length) return;
+  if (!confirm('Copy last week’s items as planned? Only name and amount are copied.')) return;
+  const items = prev.items.map(item => {
+    const offsetMs = new Date(`${item.date}T00:00:00`) - new Date(`${previous}T00:00:00`);
+    const offset = Math.max(0, Math.min(6, Math.round(offsetMs / 86400000)));
+    return { id: uid(), name: item.name, amt: item.amt, date: addDays(week, offset), status: 'planned' };
+  });
+  const plans = clone(state.plans || {});
+  plans[week] = { ...(plans[week] || {}), [catId]: { active: true, items } };
+  commit({ ...state, plans }, 'Copied last week');
+}
+
+function openExpense(id, preCat, forceManual = false) {
   const e = id ? state.expenses.find(x => x.id === id) : null;
+  let manualOverride = forceManual;
   const cat = e ? e.cat : (preCat === undefined || preCat === null ? (state.categories[0] || {}).id || '' : preCat === '__none__' ? '' : preCat);
   const date = e ? e.date : defaultDateForPeriod(view, period, state.weekStart);
   const type = e?.type === 'refund' ? 'refund' : 'expense';
   const repeatUnit = view === 'week' ? 'week' : 'month';
   dlg.innerHTML = `<form id="f" autocomplete="off">
     <h2 id="dlg-title">${e ? 'Edit expense' : 'Add expense'}</h2>
-    <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Amount" inputmode="decimal" placeholder="0" required value="${e ? esc(String(e.amt)) : ''}"></label>
     <p class="err" id="err" role="alert"></p>
-    <div class="seg" role="radiogroup" aria-label="Entry type">
-      <label class="chip"><input type="radio" name="type" value="expense" ${type === 'expense' ? 'checked' : ''}><span>Expense</span></label>
-      <label class="chip"><input type="radio" name="type" value="refund" ${type === 'refund' ? 'checked' : ''}><span>Refund</span></label>
+    <div id="normal-fields">
+      <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Amount" inputmode="decimal" placeholder="0" required value="${e ? esc(String(e.amt)) : ''}"></label>
+      <div class="seg" role="radiogroup" aria-label="Entry type">
+        <label class="chip"><input type="radio" name="type" value="expense" ${type === 'expense' ? 'checked' : ''}><span>Expense</span></label>
+        <label class="chip"><input type="radio" name="type" value="refund" ${type === 'refund' ? 'checked' : ''}><span>Refund</span></label>
+      </div>
+      <div class="chips" role="radiogroup" aria-label="Category">
+        <label class="chip" data-cat-id=""><input type="radio" name="cat" value="" ${cat === '' ? 'checked' : ''}><span class="plan-mark" aria-hidden="true" hidden>☑</span><span>Uncategorised</span></label>
+        ${state.categories.map(c => `<label class="chip" data-cat-id="${esc(c.id)}"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id === cat ? 'checked' : ''}><span class="plan-mark" aria-hidden="true" hidden>☑</span><span>${esc(c.name)}</span></label>`).join('')}
+      </div>
+      <input name="note" placeholder="Note (optional)" maxlength="80" aria-label="Note" value="${esc(e?.note || '')}">
     </div>
-    <div class="chips" role="radiogroup" aria-label="Category">
-      <label class="chip"><input type="radio" name="cat" value="" ${cat === '' ? 'checked' : ''}><span>Uncategorised</span></label>
-      ${state.categories.map(c => `<label class="chip"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id === cat ? 'checked' : ''}><span>${esc(c.name)}</span></label>`).join('')}
+    <label class="field">Date<input name="date" type="date" aria-label="Date" required value="${esc(date)}"></label>
+    <div id="planned-fields" hidden>
+      <p class="note" id="planned-head"></p>
+      <div id="planned-list"></div>
+      <button type="button" class="ghost" id="log-else">Log something else</button>
     </div>
-    <input name="note" placeholder="Note (optional)" maxlength="80" aria-label="Note" value="${esc(e?.note || '')}">
-    <input name="date" type="date" aria-label="Date" required value="${esc(date)}">
-    ${e ? '' : `<label class="switch-row"><span>Repeat every ${repeatUnit} from this date</span><span class="switch"><input name="repeat" type="checkbox" role="switch"><span class="track"></span></span></label>`}
+    <div id="plan-warning" class="warnbox" hidden></div>
+    ${e ? '' : `<label class="switch-row" id="repeat-row"><span>Repeat every ${repeatUnit} from this date</span><span class="switch"><input name="repeat" type="checkbox" role="switch"><span class="track"></span></span></label>`}
     <div class="actions">
       ${e ? '<button type="button" class="danger" id="del">Delete</button>' : ''}
       <button type="button" class="ghost" id="cancel">Cancel</button>
-      <button class="primary">Save</button>
+      <button class="primary" id="save">Save</button>
     </div></form>`;
   const f = $('#f');
   const amt = f.elements.amt;
   const err = () => $('#err');
+  const normal = $('#normal-fields');
+  const plannedBox = $('#planned-fields');
+  const plannedHead = $('#planned-head');
+  const plannedList = $('#planned-list');
+  const saveButton = $('#save');
+  const warnBox = $('#plan-warning');
+  const repeatRow = $('#repeat-row');
+  const dateInput = f.elements.date;
   $('#cancel').onclick = closeDlg;
-  if (e) $('#del').onclick = () => {
-    if (!confirm('Delete this expense?')) return;
-    const next = { ...state, expenses: state.expenses.filter(x => x.id !== e.id) };
-    if (e.recurringId) {
-      const rec = state.recurring.find(r => r.id === e.recurringId);
-      const skip = rec?.freq === 'week' ? e.date : e.date.slice(0, 7);
-      next.recurringSkips = { ...state.recurringSkips, [e.recurringId]: [...new Set([...(state.recurringSkips[e.recurringId] || []), skip])] };
-    }
-    if (commit(next, 'Expense deleted')) closeDlg();
+
+  const selectedCat = () => f.querySelector('input[name=cat]:checked')?.value ?? '';
+  const weekForDate = () => weekStartFor(dateInput.value, state.weekStart);
+  const updatePlanMarks = () => {
+    const week = weekForDate();
+    f.querySelectorAll('.chip[data-cat-id]').forEach(label => {
+      const input = label.querySelector('input[name=cat]');
+      const mark = label.querySelector('.plan-mark');
+      const active = view === 'week' && !!input && planIsActive(state, week, input.value);
+      label.classList.toggle('planned', active);
+      if (mark) mark.hidden = !active;
+    });
   };
-  f.onsubmit = ev => {
-    ev.preventDefault();
+  const plannedMode = () => !e && !manualOverride && view === 'week' && planIsActive(state, weekForDate(), selectedCat());
+  const showPlanned = () => {
+    updatePlanMarks();
+    const isPlanned = plannedMode();
+    normal.hidden = isPlanned;
+    plannedBox.hidden = !isPlanned;
+    saveButton.hidden = isPlanned;
+    if (repeatRow) repeatRow.hidden = isPlanned;
+    warnBox.hidden = true;
+    if (!isPlanned) return;
+    const week = weekForDate();
+    const catId = selectedCat();
+    const items = planItemsFor(state, week, catId, dateInput.value);
+    plannedHead.textContent = `${catName(state, catId)} planned for ${formatDayLabel(dateInput.value)}`;
+    plannedList.innerHTML = items.length
+      ? items.map(item => `<div class="plan-item"><div class="plan-item-main"><span>${esc(item.name)}</span><small>${fmt(item.amt)}${item.status === 'bought' ? ` · paid ${fmt(item.actualAmt)}` : ''}</small></div>${item.status === 'bought' ? '<span class="plan-status">Bought</span>' : `<button type="button" class="ghost" data-mark-plan="${esc(item.id)}">Mark planned expense</button>`}</div>`).join('')
+      : '<p class="empty sm">Nothing planned for this day.</p>';
+  };
+  const showPlanWarning = match => {
+    warnBox.hidden = false;
+    warnBox.innerHTML = `<p>${match
+      ? `This matches <b>${esc(match.name)}</b> — ${fmt(match.amt)}. If you bought it, mark it as bought instead so it isn’t counted twice.`
+      : 'This is outside the weekly plan for this category. It will still count against the allocation.'}</p>
+      <div class="actions compact">
+        ${match ? `<button type="button" class="primary" id="warn-mark">Mark ${esc(match.name)}</button>` : ''}
+        <button type="button" class="ghost" id="warn-log">Log anyway</button>
+        <button type="button" class="ghost" id="warn-cancel">Cancel</button>
+      </div>`;
+    $('#warn-log').onclick = () => { warnBox.hidden = true; saveExpense(true); };
+    $('#warn-cancel').onclick = () => { warnBox.hidden = true; };
+    if (match) $('#warn-mark').onclick = () => { warnBox.hidden = true; openMarkPlan(weekForDate(), selectedCat(), match.id); };
+  };
+  const saveExpense = force => {
+    if (plannedMode()) return;
     err().textContent = '';
     amt.removeAttribute('aria-invalid');
     const d = new FormData(f);
@@ -320,15 +597,36 @@ function openExpense(id, preCat) {
     const dateValue = String(d.get('date') || '');
     if (!validDate(dateValue)) {
       err().textContent = 'Enter a valid date.';
-      f.elements.date.setAttribute('aria-invalid', 'true'); f.elements.date.focus(); return;
+      dateInput.setAttribute('aria-invalid', 'true'); dateInput.focus(); return;
     }
     const rec = {
       cat: String(d.get('cat') || ''), amt: amount,
       note: String(d.get('note') || '').trim().slice(0, 80), date: dateValue,
       type: d.get('type') === 'refund' ? 'refund' : 'expense'
     };
+    const weekForExpense = weekStartFor(dateValue, state.weekStart);
+    const manualPlanned = !e && view === 'week' && manualOverride && planIsActive(state, weekForExpense, rec.cat);
+    if (manualPlanned && !force) {
+      const match = planItemsFor(state, weekForExpense, rec.cat, dateValue)
+        .find(item => item.status !== 'bought' && item.amt === rec.amt);
+      showPlanWarning(match);
+      return;
+    }
     if (e) {
-      if (commit({ ...state, expenses: state.expenses.map(x => x.id === e.id ? { ...x, ...rec } : x) }, 'Expense saved')) closeDlg();
+      const updated = { ...e, ...rec };
+      let next = { ...state, expenses: state.expenses.map(x => x.id === e.id ? updated : x) };
+      if (e.planId) {
+        const plans = clone(state.plans || {});
+        const found = planItemById(state, e.planId);
+        if (found && plans[found.week]?.[found.cat]) {
+          const plan = plans[found.week][found.cat];
+          plan.items = plan.items.map(item => item.id === e.planId
+            ? { ...item, actualAmt: updated.amt, actualDate: updated.date }
+            : item);
+        }
+        next.plans = plans;
+      }
+      if (commit(next, 'Expense saved')) closeDlg();
     } else {
       const next = { ...state, expenses: [...state.expenses, { id: uid(), ...rec }] };
       if (d.get('repeat')) {
@@ -341,8 +639,39 @@ function openExpense(id, preCat) {
       if (commit(next, d.get('repeat') ? `Added — repeats ${repeatUnit}ly` : 'Expense added')) closeDlg();
     }
   };
+
+  if (e) $('#del').onclick = () => {
+    if (!confirm('Delete this expense?')) return;
+    const next = { ...state, expenses: state.expenses.filter(x => x.id !== e.id) };
+    if (e.planId) {
+      const plans = clone(state.plans || {});
+      const found = planItemById(state, e.planId);
+      if (found && plans[found.week]?.[found.cat]) {
+        const plan = plans[found.week][found.cat];
+        plan.items = plan.items.map(item => item.id === e.planId
+          ? { id: item.id, name: item.name, amt: item.amt, date: item.date, status: 'planned' }
+          : item);
+      }
+      next.plans = plans;
+    }
+    if (e.recurringId) {
+      const rec = state.recurring.find(r => r.id === e.recurringId);
+      const skip = rec?.freq === 'week' ? e.date : e.date.slice(0, 7);
+      next.recurringSkips = { ...state.recurringSkips, [e.recurringId]: [...new Set([...(state.recurringSkips[e.recurringId] || []), skip])] };
+    }
+    if (commit(next, 'Expense deleted')) closeDlg();
+  };
+
+  $('#log-else').onclick = () => { manualOverride = true; warnBox.hidden = true; showPlanned(); amt.focus(); };
+  plannedList.onclick = ev => {
+    const b = ev.target.closest('[data-mark-plan]');
+    if (b) openMarkPlan(weekForDate(), selectedCat(), b.dataset.markPlan);
+  };
+  f.onchange = () => { updatePlanMarks(); showPlanned(); };
+  f.onsubmit = ev => { ev.preventDefault(); saveExpense(false); };
   dlg.showModal();
-  if (!e) amt.focus();
+  showPlanned();
+  if (!e && !plannedMode()) amt.focus();
 }
 
 function openPeriodPicker() {
@@ -519,7 +848,7 @@ function openSettings() {
       <h2 id="dlg-title">Settings</h2>
       <p class="err" id="serr" role="alert"></p>
       <label class="field">Currency symbol<input name="cur" maxlength="4" value="${esc(draft.currency)}"></label>
-      <label class="field"><span>Default view</span><select name="period" id="period-set"><option value="month" ${draft.period === 'month' ? 'selected' : ''}>Monthly</option><option value="week" ${draft.period === 'week' ? 'selected' : ''}>Weekly</option></select></label>
+      <label class="field"><span>Default view</span><select name="period" id="period-set"><option value="week" ${draft.period === 'week' ? 'selected' : ''}>Weekly</option><option value="month" ${draft.period === 'month' ? 'selected' : ''}>Monthly</option></select></label>
       <label class="field"><span>Week starts on</span><select name="weekStart" id="weekstart">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((name, i) => `<option value="${i}" ${draft.weekStart === i ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
       <h3>Pay defaults</h3>
       <label class="field">Weekly pay default<input name="weeklyDefault" inputmode="decimal" placeholder="0" value="${esc(String(draft.weeklyDefault))}"></label>
@@ -532,7 +861,6 @@ function openSettings() {
         <input class="l" aria-label="${draft.period === 'week' ? 'Weekly' : 'Monthly'} limit" inputmode="decimal" placeholder="0" value="${esc(String(c.limit ?? ''))}">
         <button type="button" class="x" aria-label="Remove ${esc(c.name)}">&times;</button></div>`).join('')}</div>
       <button type="button" class="ghost" id="addcat">Add category</button>
-      ${draft.period === 'week' ? '<button type="button" class="ghost" id="reset-weekly">Derive weekly limits from monthly ÷ 4.33</button>' : ''}
       <label class="field"><span>Default: roll unused budget into next ${draft.period} (you can still choose Invest in each period)</span><input name="rollover" type="checkbox" ${draft.rollover ? 'checked' : ''}></label>
       <h3>Recurring</h3>
       ${state.recurring.length ? state.recurring.map(r => {
@@ -588,12 +916,6 @@ function openSettings() {
       scope = 'default'; reloadCats(); draw();
     };
     $('#scope').onchange = ev => { sync(); scope = ev.target.value; reloadCats(); draw(); };
-    if ($('#reset-weekly')) $('#reset-weekly').onclick = () => {
-      sync();
-      draft.weeklyLimits = Object.fromEntries(state.categories.map(c => [c.id, monthlyToWeekly(c.limit)]));
-      draft.cats = draft.cats.map(c => ({ ...c, limit: monthlyToWeekly(state.categories.find(x => x.id === c.id)?.limit) }));
-      draw();
-    };
     $('#addcat').onclick = () => {
       sync(); draft.cats.push({ id: uid(), name: '', limit: '' }); draw();
       const names = dlg.querySelectorAll('.crow .n'); names[names.length - 1].focus();
@@ -676,15 +998,19 @@ function openSettings() {
 const TUTORIAL_STEPS = [
   {
     title: 'Find your period',
-    body: '<p>Switch between <b>Monthly</b> and <b>Weekly</b> under the header. Use <b>‹ / ›</b> to move, tap the month label to jump, and tap the <b>◎ button</b> to return to the current month or week.</p>'
+    body: '<p><b>Weekly</b> comes first and is selected by default. <b>Monthly</b> is still there. Use <b>‹ / ›</b> to move, tap the period label to jump, and tap the <b>◎ button</b> to return to the current week or month.</p>'
   },
   {
     title: 'Fund the period',
-    body: '<p><b>Set pay</b> records the exact amount you were paid. <b>Allocate</b> assigns part of it to categories — money starts unallocated and the remainder stays visible. Choose <b>Invest</b> or <b>Roll over</b> for anything left.</p>'
+    body: '<p><b>Set pay</b> records the exact amount you were paid. <b>Allocate</b> assigns part of it to categories — money starts unallocated and the remainder stays visible. Choose <b>Invest</b> or <b>Roll over</b> for anything left. Pay and allocations start at <b>0</b>.</p>'
+  },
+  {
+    title: 'Plan the week',
+    body: '<p>Only in <b>Weekly</b> view: tap a category, allocate money first, then choose <b>Plan Out</b>. Lay out each day with as many items as you like. The daily max shows what is left and recalculates after you plan or buy. <b>Mark</b> opens an editable amount/date before creating the real expense. Manual logging stays the default and is never blocked; outside-plan entries are warned but allowed.</p>'
   },
   {
     title: 'Make it yours',
-    body: '<p>Settings holds the defaults you can change: week start (Sunday), currency (₦), category names and limits, standing weekly/monthly pay, default view, rollover preference and theme. Replay this guide there; full details live in <b>Help</b>.</p>'
+    body: `<p>Settings has these defaults: <b>default view</b> (Weekly); <b>week starts on</b> (Sunday); <b>currency symbol</b> (₦); <b>category names and limits</b> (weekly and monthly independent, all 0, nothing auto-derived); <b>weekly pay default</b> (0); <b>monthly pay default</b> (0); <b>rollover preference</b> (off, but per-period Invest/Roll over still available); <b>theme</b> (Mono + Blue; six themes). You can also edit per-period pay, per-period allocations, per-week limits, recurring entries and replay this guide. Full details live in <b>Help</b>.</p>`
   }
 ];
 
@@ -722,11 +1048,12 @@ function openHelp() {
   dlg.innerHTML = `<form id="helpdlg" autocomplete="off">
     <h2 id="dlg-title">Help</h2>
     <p class="note">Anything not in the quick tutorial is here.</p>
-    <details open><summary>Logging expenses</summary><p>Tap <b>+ Add expense</b> to log one. Tap any row in History to edit or delete it. Mark a refund to subtract it; use the repeat switch for a standing entry. It repeats weekly in Weekly view and monthly in Monthly view.</p></details>
-    <details><summary>Browsing</summary><p>The <b>History</b> tab lists entries. Search filters notes and category names. Tap a category on the budget screen to drill into it; use <b>Show more</b> for older entries.</p></details>
-    <details><summary>Reading the numbers</summary><p>The hero shows pay plus any rollover, daily pace and the change from the previous period. The donut shows actual spend by category, with refunds netted out and percentages in the legend.</p></details>
-    <details><summary>Weeks and months</summary><p>Week start is set in Settings (Sunday by default). A week that crosses a month boundary counts toward the month containing its start date. Weekly limits derived from monthly limits use ÷ 4.33 as a target, not a rule.</p></details>
-    <details><summary>Data and devices</summary><p>Settings → Export makes a JSON backup; Import can merge or replace. CSV exports the current period. Erase all requires typing <b>ERASE</b>. Data is stored on this device and this origin only, so export before changing domain, scheme or port.</p></details>
+    <details open><summary>Logging expenses</summary><p>Tap <b>+ Add expense</b> to log one. Tap any row in History to edit or delete it. Mark a refund to subtract it; use the repeat switch for a standing entry. It repeats weekly in Weekly view and monthly in Monthly view. Manual logging is always allowed.</p></details>
+    <details open><summary>Weekly planning</summary><p>Only in <b>Weekly</b> view, tap a category and choose <b>Plan Out</b>. You must allocate money to the category first. Add name + amount items to any day; breakfast, lunch and dinner can be separate. <b>Allocated / Planned / Spent / Left</b> shows what fits. The daily max starts as allocation ÷ remaining days, then becomes remaining ÷ unplanned days left as days are planned or bought. <b>Mark</b> opens editable amount/date and creates the real expense; planned + spent warns over budget but allows it. <b>Log something else</b> lets unplanned spending in, with an outside-plan warning and a same-day same-amount match check. Switching to manual deletes unbought items after confirmation; bought items stay. <b>Copy last week</b> is per category, only when empty, copies name + amount onto the same weekday. Plans are weekly-only and not a repeating series. Monthly view shows a read-only planned total and planned items in History.</p></details>
+    <details><summary>Browsing</summary><p>The <b>History</b> tab lists entries. Search filters notes and category names. Tap a category on the budget screen to drill into it; use <b>Show more</b> for older entries. Planned items appear with a <b>Planned</b> badge and are not actual spending.</p></details>
+    <details><summary>Reading the numbers</summary><p>The hero shows pay plus any rollover, daily pace and the change from the previous period. The donut shows actual spend by category, with refunds netted out and percentages in the legend. Plans are shown separately and only count as spent after being marked bought.</p></details>
+    <details><summary>Weeks and months</summary><p>Weekly is the default view. Week start is set in Settings (Sunday by default). A week that crosses a month boundary counts toward the month containing its start date. Weekly and monthly limits are independent, start at 0 and are not derived from each other.</p></details>
+    <details><summary>Data and devices</summary><p>Settings → Export makes a JSON backup including weekly plans; Import can merge or replace. CSV exports actual expenses in the current period only. Erase all requires typing <b>ERASE</b>. Data is stored on this device and this origin only, so export before changing domain, scheme or port.</p></details>
     <details><summary>Install and updates</summary><p>Use the <b>Install</b> button when your browser offers it. The app works offline. When a new version is ready, a banner offers <b>Reload</b>.</p></details>
     <div class="actions"><button type="button" class="ghost" id="help-tut">Tutorial</button><button type="button" class="primary" id="help-close">Close</button></div>
   </form>`;
@@ -796,6 +1123,45 @@ $('#app').addEventListener('click', e => {
   if (e.target.closest('#more')) { historyLimit += 30; render(); return; }
   const add = e.target.closest('[data-addcat]');
   if (add) { openExpense(null, add.dataset.addcat); return; }
+  const planOn = e.target.closest('[data-plan-on]');
+  if (planOn) { switchPlanOn(planOn.dataset.planOn); return; }
+  const planOff = e.target.closest('[data-plan-off]');
+  if (planOff) { switchPlanOff(planOff.dataset.planOff); return; }
+  const planAdd = e.target.closest('[data-plan-add]');
+  if (planAdd) { openPlanItem(planAdd.dataset.week, planAdd.dataset.cat, null, planAdd.dataset.planAdd); return; }
+  const planEdit = e.target.closest('[data-plan-edit]');
+  if (planEdit) { openPlanItem(planEdit.dataset.week, planEdit.dataset.cat, planEdit.dataset.planEdit); return; }
+  const planMark = e.target.closest('[data-plan-mark]');
+  if (planMark) { openMarkPlan(planMark.dataset.week, planMark.dataset.cat, planMark.dataset.planMark); return; }
+  const planCopy = e.target.closest('[data-plan-copy]');
+  if (planCopy) { copyLastWeek(planCopy.dataset.planCopy); return; }
+  const planManual = e.target.closest('[data-plan-manual]');
+  if (planManual) { openExpense(null, planManual.dataset.planManual, true); return; }
+  const planOpen = e.target.closest('[data-plan-open]');
+  if (planOpen) {
+    const nextView = planOpen.dataset.planOpen;
+    const next = { ...state, period: 'week' };
+    if (persist(next)) state = next;
+    period = 'week';
+    view = nextView;
+    views.week = nextView;
+    activeCat = planOpen.dataset.cat || null;
+    tab = 'category';
+    historyLimit = 30;
+    render();
+    return;
+  }
+  const planDel = e.target.closest('[data-plan-del]');
+  if (planDel) {
+    if (!confirm('Delete this planned item?')) return;
+    const week = planDel.dataset.week;
+    const cat = planDel.dataset.cat;
+    const plan = planFor(state, week, cat);
+    const plans = clone(state.plans || {});
+    if (plans[week]?.[cat]) plans[week][cat].items = plan.items.filter(item => item.id !== planDel.dataset.planDel);
+    commit({ ...state, plans }, 'Plan item deleted');
+    return;
+  }
   const row = e.target.closest('[data-cat]');
   if (row) {
     activeCat = row.dataset.cat === '__none__' ? '' : row.dataset.cat;

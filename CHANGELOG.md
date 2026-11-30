@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.4.0
+
+- Added weekly per-category planning. **Weekly** is the default view and comes first; saved view choices are preserved.
+- In Weekly view, allocated categories can switch to **Plan Out**. Lay out a day-by-day week with multiple items per day; `Allocated / Planned / Spent / Left` is shown; over-allocation warns but allows saving.
+- Added **Mark planned expense** with editable amount/date, converting a plan into a real expense. **Log something else** allows unplanned spending with warnings and a same-day same-amount match check.
+- Added dynamic daily max: allocation ÷ remaining days, then remaining ÷ unplanned days left.
+- Added **Copy last week** per category, only when empty; copies name + amount to the same weekday; added bought plan history and switch-to-manual protection.
+- Planning is weekly-only. Monthly view shows a read-only planned total and planned items in History. Plans are included in JSON backups; CSV remains actual expenses only.
+- Weekly plans are added to the `plans` store. Planned items do not count as spent until marked bought.
+- All default limits, pay values and allocations start at **0**. Removed ÷4.33 weekly-limit derivation; weekly and monthly limits are independent.
+- Updated the tutorial and Help for weekly-first navigation, planning and zero defaults.
+- Bumped the service-worker cache to `ceiling-v11`.
+
 ## 3.3.0
 
 - Recurring entries now follow the active view: weekly in Weekly view and monthly in Monthly view.

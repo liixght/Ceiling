@@ -4,7 +4,6 @@ import { DEFAULT_THEME, THEME_IDS } from './themes.js';
 export const KEY = 'ceiling.v1';
 export const APP = 'ceiling';
 export const SCHEMA = 4;
-export const WEEKS_PER_MONTH = 4.33;
 
 export const uid = () => (globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2, 10));
 export const pad = n => String(n).padStart(2, '0');
@@ -12,7 +11,6 @@ export const ym = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 export const todayStr = () => { const d = new Date(); return `${ym(d)}-${pad(d.getDate())}`; };
 export const num = (n, fallback = 0) => { const x = Number(n); return Number.isFinite(x) ? x : fallback; };
 export const round2 = n => Math.round((num(n) + Number.EPSILON) * 100) / 100;
-export const monthlyToWeekly = limit => round2(num(limit) / WEEKS_PER_MONTH);
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj || {}, key);
 
 export function validDate(s) {
@@ -58,7 +56,7 @@ export function periodLabel(key, period = 'month') {
   return `${short(start)} – ${short(end)}, ${end.slice(0, 4)}`;
 }
 export function defaultDateForPeriod(view, period = 'month', weekStart = 0, now = new Date()) {
-  const today = todayStr();
+  const today = `${ym(now)}-${pad(now.getDate())}`;
   if (period === 'week') return weekStartFor(today, weekStart) === view ? today : view;
   return ym(now) === view ? today : `${view}-01`;
 }
@@ -103,22 +101,23 @@ const safeId = (value, used, prefix) => {
 
 export function defaults() {
   const categories = [
-    { id: 'food', name: 'Food', limit: 40000 },
-    { id: 'transport', name: 'Transport', limit: 15000 },
-    { id: 'fun', name: 'Entertainment', limit: 10000 },
-    { id: 'data', name: 'Data and airtime', limit: 5000 },
-    { id: 'other', name: 'Other', limit: 10000 }
+    { id: 'food', name: 'Food', limit: 0 },
+    { id: 'transport', name: 'Transport', limit: 0 },
+    { id: 'fun', name: 'Entertainment', limit: 0 },
+    { id: 'data', name: 'Data and airtime', limit: 0 },
+    { id: 'other', name: 'Other', limit: 0 }
   ];
   return {
     app: APP, v: SCHEMA, currency: '₦',
     categories,
-    period: 'month', weekStart: 0,
+    period: 'week', weekStart: 0,
     theme: DEFAULT_THEME, tutorialDone: false,
-    weeklyLimits: Object.fromEntries(categories.map(c => [c.id, monthlyToWeekly(c.limit)])),
+    weeklyLimits: Object.fromEntries(categories.map(c => [c.id, 0])),
     weekOverrides: {},
     income: { weeklyDefault: 0, monthlyDefault: 0, weekly: {}, monthly: {} },
     allocations: { week: {}, month: {} },
     remainders: {},
+    plans: {},
     expenses: [], recurring: [], monthLimits: {}, recurringSkips: {}, rollover: false,
     meta: { lastExport: null, countAtExport: 0, snoozedUntil: null, createdAt: new Date().toISOString() }
   };
@@ -131,7 +130,7 @@ export function normalize(raw) {
 
   out.currency = typeof raw.currency === 'string' && raw.currency.trim() ? raw.currency.trim().slice(0, 4) : out.currency;
   out.rollover = raw.rollover === true;
-  out.period = raw.period === 'week' ? 'week' : 'month';
+  out.period = raw.period === 'month' ? 'month' : 'week';
   out.weekStart = Number.isInteger(raw.weekStart) && raw.weekStart >= 0 && raw.weekStart <= 6 ? raw.weekStart : 0;
   out.theme = THEME_IDS.includes(raw.theme) ? raw.theme : out.theme;
   out.tutorialDone = raw.tutorialDone === true;
@@ -173,8 +172,7 @@ export function normalize(raw) {
     return catMap.has(s) ? catMap.get(s) : (catIds.has(s) ? s : '');
   };
 
-  // v2 backups have no weekly limits: derive them from the monthly limits.
-  out.weeklyLimits = Object.fromEntries(out.categories.map(c => [c.id, monthlyToWeekly(c.limit)]));
+  out.weeklyLimits = Object.fromEntries(out.categories.map(c => [c.id, 0]));
   if (raw.weeklyLimits && typeof raw.weeklyLimits === 'object' && !Array.isArray(raw.weeklyLimits)) {
     for (const [cid, value] of Object.entries(raw.weeklyLimits)) {
       const id = mappedCat(cid);
@@ -251,6 +249,40 @@ export function normalize(raw) {
     });
   }
 
+  out.plans = {};
+  if (raw.plans && typeof raw.plans === 'object' && !Array.isArray(raw.plans)) {
+    for (const [week, row] of Object.entries(raw.plans)) {
+      if (!validDate(week) || !row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const cleanRow = {};
+      for (const [cid, plan] of Object.entries(row)) {
+        const id = mappedCat(cid);
+        if (!id || !plan || typeof plan !== 'object') continue;
+        const itemIds = new Set();
+        const items = [];
+        for (const item of (Array.isArray(plan.items) ? plan.items : [])) {
+          const amt = parseAmount(item?.amt);
+          const name = String(item?.name ?? '').trim().slice(0, 80);
+          if (amt === null || !name) continue;
+          const date = validDate(item?.date) ? String(item.date) : week;
+          const bought = item?.status === 'bought' && parseAmount(item?.actualAmt) !== null;
+          items.push({
+            id: safeId(item?.id, itemIds, 'p'),
+            name, amt, date,
+            status: bought ? 'bought' : 'planned',
+            ...(bought ? {
+              actualAmt: parseAmount(item.actualAmt),
+              actualDate: validDate(item?.actualDate) ? String(item.actualDate) : date,
+              ...(item?.expenseId ? { expenseId: String(item.expenseId).slice(0, 64) } : {})
+            } : {})
+          });
+        }
+        if (plan.active !== true && !items.length) continue;
+        cleanRow[id] = { active: plan.active === true, items };
+      }
+      if (Object.keys(cleanRow).length) out.plans[week] = cleanRow;
+    }
+  }
+
   const expIds = new Set();
   out.expenses = [];
   for (const e of (Array.isArray(raw.expenses) ? raw.expenses : [])) {
@@ -264,7 +296,8 @@ export function normalize(raw) {
       note: String(e.note ?? '').trim().slice(0, 80),
       date: String(e.date),
       type: e.type === 'refund' ? 'refund' : 'expense',
-      ...(e.recurringId && recMap.has(String(e.recurringId)) ? { recurringId: recMap.get(String(e.recurringId)) } : {})
+      ...(e.recurringId && recMap.has(String(e.recurringId)) ? { recurringId: recMap.get(String(e.recurringId)) } : {}),
+      ...(e.planId ? { planId: String(e.planId).slice(0, 64) } : {})
     });
   }
 
@@ -305,8 +338,7 @@ export function limitFor(state, catId, key, period = 'month', weekStart = 0) {
   if (period === 'week') {
     const row = state.weekOverrides?.[key];
     if (row && has(row, catId)) return num(row[catId]);
-    if (state.weeklyLimits && has(state.weeklyLimits, catId)) return num(state.weeklyLimits[catId]);
-    return monthlyToWeekly(state.categories.find(c => c.id === catId)?.limit);
+    return state.weeklyLimits && has(state.weeklyLimits, catId) ? num(state.weeklyLimits[catId]) : 0;
   }
   const row = state.monthLimits?.[key];
   if (row && has(row, catId)) return num(row[catId]);
@@ -383,6 +415,57 @@ export function byCategory(expenses) {
   }
   return by;
 }
+
+export const planFor = (state, week, catId) => state.plans?.[week]?.[catId] || null;
+export const planIsActive = (state, week, catId) => planFor(state, week, catId)?.active === true;
+export function planItemsFor(state, week, catId, date = null) {
+  const plan = planFor(state, week, catId);
+  return (plan?.items || []).filter(item => !date || item.date === date);
+}
+export const plannedFor = (state, week, catId) => round2(planItemsFor(state, week, catId)
+  .filter(item => item.status !== 'bought')
+  .reduce((total, item) => total + num(item.amt), 0));
+export const plannedForMonth = (state, month, catId, weekStart = 0) =>
+  round2(planItemsForPeriod(state, month, 'month', weekStart)
+    .filter(item => item.cat === catId && item.status !== 'bought')
+    .reduce((total, item) => total + num(item.amt), 0));
+export function planItemsForWeek(state, week) {
+  const out = [];
+  for (const [cat, plan] of Object.entries(state.plans?.[week] || {})) {
+    for (const item of (plan.items || [])) out.push({ ...item, cat, week });
+  }
+  return out;
+}
+export function planItemsForPeriod(state, key, period = 'week', weekStart = 0) {
+  const weeks = period === 'week' ? [key] : weeksInMonth(key, weekStart);
+  const { start, end } = periodRange(key, period);
+  return weeks.flatMap(week => planItemsForWeek(state, week))
+    .filter(item => item.date >= start && item.date <= end);
+}
+export function planItemById(state, id) {
+  for (const [week, row] of Object.entries(state.plans || {})) {
+    for (const [cat, plan] of Object.entries(row || {})) {
+      const item = (plan.items || []).find(x => x.id === id);
+      if (item) return { week, cat, plan, item };
+    }
+  }
+  return null;
+}
+export function dailyPlanMax(state, week, catId, allocation, now = new Date()) {
+  const today = `${ym(now)}-${pad(now.getDate())}`;
+  const end = addDays(week, 6);
+  const start = week > today ? week : today;
+  const items = planItemsFor(state, week, catId);
+  const spent = expensesForPeriod(state.expenses, week, 'week', state.weekStart).filter(e => e.cat === catId);
+  const remaining = round2(num(allocation) - plannedFor(state, week, catId) - sum(spent));
+  if (start > end) return { amount: 0, remaining, days: 0 };
+  let days = 0;
+  for (let date = start; date <= end; date = addDays(date, 1)) {
+    if (!items.some(item => item.date === date) && !spent.some(e => e.date === date)) days++;
+  }
+  return { amount: days > 0 ? round2(Math.max(0, remaining) / days) : 0, remaining, days };
+}
+
 export const status = (spent, limit) => (limit > 0 ? (spent > limit ? 'over' : spent >= limit * 0.85 ? 'warn' : '') : '');
 
 export const shiftMonth = (key, delta) => {
@@ -392,7 +475,7 @@ export const shiftMonth = (key, delta) => {
 export const monthLength = key => { const [y, m] = String(key).split('-').map(Number); return new Date(y, m, 0).getDate(); };
 export const dateInMonth = (key, day) => `${key}-${pad(Math.min(Math.max(1, day), monthLength(key)))}`;
 export function daysLeft(key, now = new Date(), period = 'month', weekStart = 0) {
-  const today = todayStr();
+  const today = `${ym(now)}-${pad(now.getDate())}`;
   if (period === 'week') {
     const { start, end } = weekRange(key);
     if (today < start || today > end) return 0;
@@ -486,6 +569,22 @@ export function mergeStates(current, incoming) {
   for (const r of incoming.recurring) {
     if (recIds.has(r.id)) continue;
     out.recurring.push({ ...r }); recIds.add(r.id); counts.recurring++;
+  }
+  for (const [week, row] of Object.entries(incoming.plans || {})) {
+    if (!out.plans[week]) out.plans[week] = {};
+    for (const [cid, plan] of Object.entries(row || {})) {
+      if (!out.plans[week][cid]) {
+        out.plans[week][cid] = { active: plan.active === true, items: (plan.items || []).map(item => ({ ...item })) };
+        continue;
+      }
+      const itemIds = new Set(out.plans[week][cid].items.map(item => item.id));
+      for (const item of (plan.items || [])) {
+        if (itemIds.has(item.id)) continue;
+        out.plans[week][cid].items.push({ ...item });
+        itemIds.add(item.id);
+      }
+      if (plan.active === true) out.plans[week][cid].active = true;
+    }
   }
   for (const [m, row] of Object.entries(incoming.monthLimits || {})) {
     if (!out.monthLimits[m]) out.monthLimits[m] = {};

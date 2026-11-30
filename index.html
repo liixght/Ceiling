@@ -19,22 +19,22 @@
 <a class="skip" href="#app">Skip to content</a>
 <header><div class="wrap">
   <div class="mnav">
-    <button class="icon" id="prev" aria-label="Previous month">&#8249;</button>
-    <button id="month" aria-label="Jump to a month" aria-live="polite"></button>
-    <button class="icon" id="next" aria-label="Next month">&#8250;</button>
+    <button class="icon" id="prev" aria-label="Previous week">&#8249;</button>
+    <button id="month" aria-label="Jump to a week" aria-live="polite"></button>
+    <button class="icon" id="next" aria-label="Next week">&#8250;</button>
   </div>
   <div class="tools">
-    <button class="icon" id="today" aria-label="Jump to current month" hidden>&#9678;</button>
+    <button class="icon" id="today" aria-label="Jump to current week" hidden>&#9678;</button>
     <button class="icon" id="install" aria-label="Install Ceiling" hidden>Install</button>
     <button class="icon" id="gear" aria-label="Settings">&#9881;</button>
   </div>
 </div></header>
 <div class="wrap"><div class="period" role="group" aria-label="Budget period">
-  <button type="button" data-period="month" aria-pressed="true">Monthly</button>
-  <button type="button" data-period="week" aria-pressed="false">Weekly</button>
+  <button type="button" data-period="week" aria-pressed="true">Weekly</button>
+  <button type="button" data-period="month" aria-pressed="false">Monthly</button>
 </div></div>
 <div class="wrap"><div id="banner" class="banner" role="status"></div></div>
-<div class="wrap"><div id="searchbar" class="searchbar"><input id="search" type="search" placeholder="Search notes or categories" aria-label="Search this month"></div></div>
+<div class="wrap"><div id="searchbar" class="searchbar"><input id="search" type="search" placeholder="Search notes or categories" aria-label="Search notes or categories"></div></div>
 <main><div class="wrap" id="app" role="tabpanel" aria-label="Budget details"></div></main>
 <nav role="tablist" aria-label="Views"><div class="wrap">
   <button class="tab" role="tab" data-tab="budget">Budget</button>
@@ -43,6 +43,7 @@
 </div></nav>
 <div id="toast" class="toast" role="status"></div>
 <dialog id="sheet" aria-labelledby="dlg-title"></dialog>
+<dialog id="markdlg" aria-labelledby="mark-title"></dialog>
 <input type="file" id="file" accept="application/json,.json" hidden>
 <script type="module" src="app.js"></script>
 </body>

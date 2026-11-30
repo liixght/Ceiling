@@ -5,9 +5,9 @@ import {
   signed, status, limitFor, budgetFor, shiftMonth, dateInMonth, materialize,
   insights, csvFor, exportEnvelope, parseBackup, mergeStates,
   weekStartFor, weekRange, shiftPeriod, expensesForPeriod, periodRange, daysLeft,
-  defaultDateForPeriod, isWeekStart, monthlyToWeekly, weeksInMonth, payFor, carryIn,
+  defaultDateForPeriod, isWeekStart, weeksInMonth, payFor, carryIn,
   periodBudget, allocatedFor, allocationFor, unallocatedFor, decideRemainder,
-  remainderDecision, periodTag
+  remainderDecision, periodTag, plannedFor, dailyPlanMax
 } from '../core.js';
 import { THEMES, themeById, themeSwatches } from '../themes.js';
 
@@ -18,13 +18,14 @@ test('defaults are v4 with pay, allocations and remainder tracking', () => {
   assert.deepEqual(d.expenses, []);
   assert.deepEqual(d.recurring, []);
   assert.equal(d.rollover, false);
-  assert.equal(d.period, 'month');
+  assert.equal(d.period, 'week');
   assert.equal(d.weekStart, 0);
-  assert.equal(d.weeklyLimits.food, monthlyToWeekly(40000));
+  assert.equal(d.weeklyLimits.food, 0);
   assert.deepEqual(d.weekOverrides, {});
   assert.deepEqual(d.income, { weeklyDefault: 0, monthlyDefault: 0, weekly: {}, monthly: {} });
   assert.deepEqual(d.allocations, { week: {}, month: {} });
   assert.deepEqual(d.remainders, {});
+  assert.deepEqual(d.plans, {});
   assert.equal(d.theme, 'mono-blue');
   assert.equal(d.tutorialDone, false);
 });
@@ -162,14 +163,15 @@ test('weekly limits are separate from monthly limits and support per-week overri
   assert.equal(budgetFor(s, '2026-12-06', 'week', 0), 50);
 });
 
-test('v2 data migrates to derived weekly limits and validates week overrides', () => {
+test('v2 data preserves weekly limits and validates week overrides', () => {
   const s = normalize({
     v: 2,
     categories: [{ id: 'a', name: 'A', limit: 100 }],
+    weeklyLimits: { a: 10 },
     weekOverrides: { '2026-11-25': { a: 10 }, '2026-11-29': { a: 20 } }
   });
   assert.equal(s.v, 4);
-  assert.equal(s.weeklyLimits.a, monthlyToWeekly(100));
+  assert.equal(s.weeklyLimits.a, 10);
   assert.deepEqual(s.weekOverrides, { '2026-11-29': { a: 20 } });
   assert.equal(defaultDateForPeriod('2026-11-29', 'week', 0, new Date(2026, 10, 29)), '2026-11-29');
   assert.equal(defaultDateForPeriod('2026-11-22', 'week', 0, new Date(2026, 10, 29)), '2026-11-22');
@@ -394,4 +396,51 @@ test('themes expose six unique palettes with four signature swatches each', () =
     assert.equal(themeById(theme.id).id, theme.id);
   }
   assert.equal(themeById('missing').id, THEMES[0].id);
+});
+
+test('normalize sanitizes weekly plans and preserves bought plan history', () => {
+  const s = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 0 }],
+    plans: {
+      '2026-11-29': {
+        a: {
+          active: true,
+          items: [
+            { id: 'p1', name: 'Rice', amt: 2800, date: '2026-11-30', status: 'planned' },
+            { id: 'p2', name: 'Pasta', amt: 3500, date: '2026-12-01', status: 'bought', actualAmt: 3500, actualDate: '2026-12-01', expenseId: 'e1' },
+            { id: 'bad', name: '', amt: 1, date: '2026-11-29' },
+            { id: 'bad2', name: 'Bad amount', amt: 'x', date: '2026-11-29' }
+          ]
+        }
+      },
+      nope: { a: { active: true, items: [] } }
+    }
+  });
+  assert.equal(s.plans['2026-11-29'].a.active, true);
+  assert.equal(s.plans['2026-11-29'].a.items.length, 2);
+  assert.equal(s.plans['2026-11-29'].a.items[1].status, 'bought');
+  assert.equal(s.plans['2026-11-29'].a.items[1].actualAmt, 3500);
+  assert.ok(!s.plans.nope);
+  assert.equal(plannedFor(s, '2026-11-29', 'a'), 2800);
+});
+
+test('dailyPlanMax starts at allocation ÷ remaining days then recalculates', () => {
+  const base = normalize({
+    categories: [{ id: 'a', name: 'A', limit: 0 }],
+    allocations: { week: { '2026-11-29': { a: 30000 } }, month: {} },
+    plans: {},
+    expenses: []
+  });
+  const sunday = new Date(2026, 10, 29);
+  const empty = dailyPlanMax(base, '2026-11-29', 'a', 30000, sunday);
+  assert.equal(empty.amount, 4285.71);
+  assert.equal(empty.days, 7);
+  const planned = normalize({
+    ...base,
+    plans: { '2026-11-29': { a: { active: true, items: [{ id: 'p', name: 'Pizza', amt: 2800, date: '2026-11-29', status: 'planned' }] } } }
+  });
+  const after = dailyPlanMax(planned, '2026-11-29', 'a', 30000, sunday);
+  assert.equal(after.remaining, 27200);
+  assert.equal(after.days, 6);
+  assert.equal(after.amount, 4533.33);
 });
