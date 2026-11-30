@@ -95,6 +95,10 @@ export function applyTheme(root, id) {
   root.style.setProperty('--chart-1', theme.chart[0]);
   root.dataset.theme = theme.id;
   root.style.colorScheme = theme.scheme;
+  const doc = root.ownerDocument || globalThis.document;
+  const themeColor = doc?.querySelector?.('meta[name="theme-color"]');
+  const color = theme.colors.surface || theme.colors.bg;
+  if (themeColor) themeColor.setAttribute('content', color);
   return theme;
 }
 

@@ -1174,7 +1174,7 @@ function openCategoryDialog(catId, initialWeek = null) {
       setAllocation(key, p, catId, amount);
       return true;
     };
-    form.onsubmit = ev => { ev.preventDefault(); if (applyAllocation()) draw(); };
+    form.onsubmit = ev => { ev.preventDefault(); if (applyAllocation()) closeDlg(); };
     if ($('#quick-add')) $('#quick-add').onclick = () => { closeDlg(); openExpense(null, catId, true); };
     if ($('#plan-mode-switch')) $('#plan-mode-switch').onclick = () => {
       if (!applyAllocation()) return;

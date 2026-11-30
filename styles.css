@@ -266,3 +266,12 @@ dialog input:not([type=radio]):not([type=hidden]),dialog select{width:100%;paddi
 
 @media (min-width:600px){dialog{margin:auto;max-height:88dvh;border-radius:20px}.plan-days{grid-template-columns:repeat(2,1fr)}.settings-actions{margin-left:-20px;margin-right:-20px;padding-left:20px;padding-right:20px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Larger mobile hit targets for app and settings controls. */
+.icon{width:56px;height:56px;flex:0 0 56px;font-size:1.65rem;line-height:1}
+.icon:active{background:var(--line)}
+.mnav .icon{width:56px;height:56px;font-size:1.8rem}
+.mnav{gap:8px}
+.tools .icon{width:56px;height:56px;flex-basis:56px;font-size:1.35rem}
+#gear.icon,#today.icon,#prev.icon,#next.icon,#back.icon,#cat-prev.icon,#cat-next.icon{width:56px;height:56px;min-width:56px;min-height:56px}
+.cat-week .icon{min-width:56px;min-height:56px;width:56px;height:56px;font-size:1.35rem}
