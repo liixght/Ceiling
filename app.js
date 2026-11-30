@@ -31,7 +31,7 @@ let updateWorker = null;
 const dlg = $('#sheet');
 const markDlg = $('#markdlg');
 const closeDlg = () => dlg.close();
-const NOT_SET = 'Not Set (-)';
+const NOT_SET = '-';
 const fmt = n => n === null || n === undefined || n === '' ? NOT_SET : `${esc(state.currency)}${round2(n).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const fmtAbs = n => n === null || n === undefined || n === '' ? NOT_SET : `${esc(state.currency)}${round2(Math.abs(n)).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const fmtSigned = e => `${e.type === 'refund' ? '+' : ''}${fmtAbs(e.amt)}`;
@@ -203,7 +203,7 @@ function budgetHTML(ex) {
     <div class="card-top"><span>Unallocated</span><b>${fmt(unallocated)}</b></div>
     <div class="bar"><i style="width:${unallocWidth}%"></i></div>
     <div class="actions compact">
-      <button type="button" class="ghost" data-act="pay">Set pay</button>
+      <button type="button" class="ghost" data-act="pay">Set Budget</button>
       <button type="button" class="ghost" data-act="allocate">Allocate</button>
     </div>${choice}</section>`;
   const rows = state.categories.map(c => {
@@ -373,7 +373,7 @@ function openPlanItem(week, catId, itemId = null, date = null) {
   dlg.innerHTML = `<form id="plan-form" autocomplete="off">
     <h2 id="dlg-title">${item ? 'Edit planned item' : 'Add planned item'}</h2>
     <label class="field">Name<input name="name" maxlength="80" required value="${esc(item?.name || '')}"></label>
-    <label class="field">Amount<input name="amt" inputmode="decimal" required placeholder="Not set" value="${esc(String(item?.amt ?? ''))}"></label>
+    <label class="field">Amount<input name="amt" inputmode="decimal" required value="${esc(String(item?.amt ?? ''))}"></label>
     <label class="field">Date<input name="date" type="date" required readonly value="${esc(itemDate)}"></label>
     <p class="err" id="err" role="alert"></p>
     <div class="actions"><button type="button" class="ghost" id="cancel">Cancel</button><button class="primary">Save</button></div></form>`;
@@ -415,7 +415,7 @@ function openMarkPlan(week, catId, itemId) {
   markDlg.innerHTML = `<form id="mark-form" autocomplete="off">
     <h2 id="mark-title">Mark planned expense</h2>
     <p class="note">${esc(item.name)} · planned ${fmt(item.amt)}</p>
-    <label class="field">Amount<input name="amt" inputmode="decimal" required placeholder="Not set" value="${esc(String(item.amt))}"></label>
+    <label class="field">Amount<input name="amt" inputmode="decimal" required value="${esc(String(item.amt))}"></label>
     <label class="field">Planned date<input name="date" type="date" required readonly value="${esc(item.date)}"></label>
     <p class="err" id="mark-err" role="alert"></p>
     <div class="actions"><button type="button" class="ghost" id="mark-cancel">Cancel</button><button class="primary">Mark as bought</button></div></form>`;
@@ -480,14 +480,14 @@ function openExpense(id, preCat, forceManual = false) {
     <h2 id="dlg-title">${e ? 'Edit expense' : 'Add expense'}</h2>
     <p class="err" id="err" role="alert"></p>
     <div id="normal-fields">
-      <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Amount" inputmode="decimal" placeholder="Not set" required value="${e ? esc(String(e.amt)) : ''}"></label>
+      <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Amount" inputmode="decimal" required value="${e ? esc(String(e.amt)) : ''}"></label>
       <div class="seg" role="radiogroup" aria-label="Entry type">
         <label class="chip"><input type="radio" name="type" value="expense" ${type === 'expense' ? 'checked' : ''}><span>Expense</span></label>
         <label class="chip"><input type="radio" name="type" value="refund" ${type === 'refund' ? 'checked' : ''}><span>Refund</span></label>
       </div>
       <div class="chips" role="radiogroup" aria-label="Category">
-        <label class="chip" data-cat-id=""><input type="radio" name="cat" value="" ${cat === '' ? 'checked' : ''}><span class="planned-mark" aria-hidden="true" hidden>Planned</span><span>Uncategorised</span></label>
-        ${state.categories.map(c => `<label class="chip" data-cat-id="${esc(c.id)}"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id === cat ? 'checked' : ''}><span class="planned-mark" aria-hidden="true" hidden>Planned</span><span>${esc(c.name)}</span></label>`).join('')}
+        <label class="chip" data-cat-id=""><input type="radio" name="cat" value="" ${cat === '' ? 'checked' : ''}><span>Uncategorised</span></label>
+        ${state.categories.map(c => `<label class="chip" data-cat-id="${esc(c.id)}"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id === cat ? 'checked' : ''}><span>${esc(c.name)}</span></label>`).join('')}
       </div>
       <input name="note" placeholder="Note (optional)" maxlength="80" aria-label="Note" value="${esc(e?.note || '')}">
     </div>
@@ -519,19 +519,8 @@ function openExpense(id, preCat, forceManual = false) {
 
   const selectedCat = () => f.querySelector('input[name=cat]:checked')?.value ?? '';
   const weekForDate = () => weekStartFor(dateInput.value, state.weekStart);
-  const updatePlanMarks = () => {
-    const week = weekForDate();
-    f.querySelectorAll('.chip[data-cat-id]').forEach(label => {
-      const input = label.querySelector('input[name=cat]');
-      const mark = label.querySelector('.planned-mark');
-      const active = view === 'week' && !!input && planIsActive(state, week, input.value);
-      label.classList.toggle('planned', active);
-      if (mark) mark.hidden = !active;
-    });
-  };
   const plannedMode = () => !e && !manualOverride && view === 'week' && planIsActive(state, weekForDate(), selectedCat());
   const showPlanned = () => {
-    updatePlanMarks();
     const isPlanned = plannedMode();
     normal.hidden = isPlanned;
     plannedBox.hidden = !isPlanned;
@@ -644,7 +633,7 @@ function openExpense(id, preCat, forceManual = false) {
     const b = ev.target.closest('[data-mark-plan]');
     if (b) openMarkPlan(weekForDate(), selectedCat(), b.dataset.markPlan);
   };
-  f.onchange = () => { updatePlanMarks(); showPlanned(); };
+  f.onchange = () => { showPlanned(); };
   if ($('#repeat-switch')) $('#repeat-switch').onclick = () => {
     const sw = $('#repeat-switch');
     const on = sw.getAttribute('aria-checked') === 'true';
@@ -696,15 +685,15 @@ function openPay() {
   const hasValue = hasExplicit || hasDefault;
   const shownValue = hasExplicit ? state.income[incomeKey][view] : hasDefault ? current : '';
   dlg.innerHTML = `<form id="p" autocomplete="off">
-    <h2 id="dlg-title">Pay for this ${label}</h2>
+    <h2 id="dlg-title">Set Budget</h2>
     <p class="note">Enter exactly what you were paid. Not set falls back to the default; the app budget shows 0 if both are unset.</p>
-    <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Pay amount" inputmode="decimal" placeholder="Not set" value="${shownValue === null || shownValue === undefined || shownValue === '' ? '' : esc(String(shownValue))}"></label>
+    <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Budget amount" inputmode="decimal" placeholder="Not set" value="${shownValue === null || shownValue === undefined || shownValue === '' ? '' : esc(String(shownValue))}"></label>
     <p class="err" id="err" role="alert"></p>
     <label class="switch-row"><span>Also use this as the default for future ${label}s</span><button type="button" class="switch" role="switch" aria-checked="false" id="as-default-switch" aria-label="Use as default"><span class="track"></span></button><input type="hidden" name="asDefault" value="0"></label>
     <div class="actions">
       <button type="button" class="ghost" id="clearpay">Clear this ${label}</button>
       <button type="button" class="ghost" id="cancel">Cancel</button>
-      <button class="primary">Save pay</button>
+      <button class="primary">Save budget</button>
     </div></form>`;
   const form = $('#p');
   const err = $('#err');
@@ -720,7 +709,7 @@ function openPay() {
     if (!confirm(`Clear the recorded pay for this ${label} and use the default?`)) return;
     const income = clone(state.income);
     delete income[incomeKey][view];
-    if (commit({ ...state, income }, 'Pay cleared')) closeDlg();
+    if (commit({ ...state, income }, 'Budget cleared')) closeDlg();
   };
   form.onsubmit = ev => {
     ev.preventDefault();
@@ -739,7 +728,7 @@ function openPay() {
     } else {
       income[incomeKey][view] = amount;
     }
-    if (commit({ ...state, income }, asDefault ? 'Default pay saved' : 'Pay saved')) closeDlg();
+    if (commit({ ...state, income }, asDefault ? 'Default budget saved' : 'Budget saved')) closeDlg();
   };
   dlg.showModal();
   form.elements.amt.focus();
@@ -857,7 +846,7 @@ function openSettings() {
       <h3>Pay defaults</h3>
       <label class="field">Weekly pay default<input name="weeklyDefault" inputmode="decimal" placeholder="Not set" value="${draft.weeklyDefault === null || draft.weeklyDefault === undefined ? '' : esc(String(draft.weeklyDefault))}"></label>
       <label class="field">Monthly pay default<input name="monthlyDefault" inputmode="decimal" placeholder="Not set" value="${draft.monthlyDefault === null || draft.monthlyDefault === undefined ? '' : esc(String(draft.monthlyDefault))}"></label>
-      <p class="note">Exact pay for a ${draft.period} can be set from the “Set pay” button on the budget screen. A monthly default is used only when no weekly pay/default exists.</p>
+      <p class="note">Exact pay for a ${draft.period} can be set from the “Set Budget” button on the budget screen. A monthly default is used only when no weekly pay/default exists.</p>
       <label class="field"><span>${draft.period === 'week' ? 'Weekly limits for' : 'Monthly limits for'}</span><select name="scope" id="scope">${scopeOptions(draft.period, draft.weekStart)}</select></label>
       <h3>${draft.period === 'week' ? 'Weekly limits' : 'Monthly limits'}</h3>
       <div>${draft.cats.map(c => `<div class="crow" data-id="${esc(c.id)}">
@@ -1012,20 +1001,20 @@ function openSettings() {
 
 const TUTORIAL_STEPS = [
   {
-    title: 'Find your period',
-    body: '<p><b>Weekly</b> comes first and is selected by default. <b>Monthly</b> is still there. Use <b>‹ / ›</b> to move, tap the period label to jump, and tap the <b>◎ button</b> to return to the current week or month.</p>'
+    title: 'Pick a week or month',
+    body: '<p><b>Weekly</b> comes first and is selected by default. <b>Monthly</b> is still there if you want it.</p><p>Use <b>‹ / ›</b> to move back or forward. Tap the date label to jump. Tap the <b>◎ button</b> to return to the current week or month.</p>'
   },
   {
-    title: 'Fund the period',
-    body: '<p><b>Set pay</b> records the exact amount you were paid. <b>Allocate</b> assigns part of it to categories — money starts unallocated and the remainder stays visible. Choose <b>Invest</b> or <b>Roll over</b> for anything left. Pay and allocations are <b>Not Set (-)</b>; the app budget shows <b>0</b> until you set them.</p>'
+    title: 'Set your budget',
+    body: '<p><b>Set Budget</b> records exactly what you were paid. <b>Allocate</b> splits money between categories.</p><p>Money starts <b>unallocated</b>, and anything left over stays visible. Choose <b>Invest in savings</b> or <b>Roll over</b> for the remainder.</p><p>Optional money that is not set shows <b>Not Set (-)</b>. The total budget shows <b>0</b> until you set it.</p>'
   },
   {
-    title: 'Plan the week',
-    body: '<p>Only in <b>Weekly</b> view: tap a category, allocate money first, then turn on <b>Plan mode</b> with the slider. Lay out each day with as many items as you like. The daily max shows what is left and recalculates after you plan or buy. <b>Mark</b> opens an editable amount with the date locked to the planned day before creating the real expense. Manual logging stays the default and is never blocked; outside-plan entries are warned but allowed. Category menus are not full-screen and don’t duplicate history.</p>'
+    title: 'Plan a weekly category',
+    body: '<p>This is <b>Weekly view</b> only. Tap a category, choose how much money is allocated, then turn on <b>Plan mode</b> with the slider.</p><p>Add things to each day. You can add several items to one day. The app shows what is left and what fits each day.</p><p><b>Mark</b> checks off something planned. It lets you change the amount first. <b>Log something else</b> adds anything unplanned. Manual logging still works.</p>'
   },
   {
-    title: 'Make it yours',
-    body: `<p>Settings has these defaults: <b>default view</b> (Weekly); <b>week starts on</b> (Sunday); <b>currency symbol</b> (₦); <b>category names and limits</b> (weekly and monthly independent, <b>Not Set (-)</b>, nothing auto-derived); <b>weekly pay default</b> (Not set); <b>monthly pay default</b> (Not set); <b>rollover preference</b> (off, but per-period Invest/Roll over still available); <b>theme</b> (Mono + Blue; six themes). You can also edit per-period pay, per-period allocations, per-week limits, recurring entries and replay this guide. Full details live in <b>Help</b>.</p>`
+    title: 'Change your defaults',
+    body: '<p>Settings lets you choose: <b>default view</b>, <b>week starts on</b>, <b>currency symbol</b>, <b>category names</b>, <b>weekly and monthly limits</b>, <b>weekly pay default</b>, <b>monthly pay default</b>, <b>roll unused money over</b>, <b>recurring entries</b>, and <b>theme</b>.</p><p>You can also change pay, allocation, and limits for a specific period. Full details are in <b>Help</b>.</p>'
   }
 ];
 

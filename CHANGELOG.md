@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.5.1
+
+- Renamed `Set pay`/`Set Pay` to `Set Budget`.
+- Simplified the user-facing tutorial.
+- Removed `Not Set` from Add expense.
+- Removed the `Planned` indicator behind categories in Add expense.
+- Bumped the service-worker cache to `ceiling-v13`.
+
 ## 3.5.0
 
 - Removed all checkboxes; toggles use themed `<button role="switch">` sliders, including repeat, rollover, as-default, and plan mode.
@@ -55,7 +63,7 @@
 
 ## 3.0.2
 
-- Fixed Set pay save/clear: period keys (`week`/`month`) are now mapped to income keys (`weekly`/`monthly`).
+- Fixed Set Budget save/clear: period keys (`week`/`month`) are now mapped to income keys (`weekly`/`monthly`).
 - Fixed Allocate save: allocation rows now read their category ID from the row object.
 - Added static regression guards and bumped the service-worker cache to `ceiling-v6`.
 

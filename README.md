@@ -41,7 +41,7 @@ Then use the browser's "Install app" option if available. **Weekly** comes first
 
 ## Pay, allocations and unallocated money
 
-- The budget is no longer guessed from category limits. Use **Set pay** to record the exact amount you were paid for the current week/month. A standing weekly/monthly default fills periods you haven't logged yet.
+- The budget is no longer guessed from category limits. Use **Set Budget** to record the exact amount you were paid for the current week/month. A standing weekly/monthly default fills periods you haven't logged yet.
 - In **Monthly view**, the budget is the sum of that month's weekly pay entries (a week counts toward the month containing its start date), unless you set an explicit monthly pay amount.
 - Money starts **unallocated**. Use **Allocate** to assign part or all of it to categories; the unallocated remainder stays visible as a number and bar. Spending in allocated categories doesn't reduce unallocated money; uncategorised/unallocated spending does.
 - Category limits in Settings are optional targets. "Use my limits as targets" fills the allocation form from them, but nothing is allocated until you save. Weekly and monthly limits are independent; **nothing is auto-derived**.

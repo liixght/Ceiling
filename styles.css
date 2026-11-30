@@ -176,8 +176,6 @@ dialog input[aria-invalid="true"]{border-color:var(--over)}
 .plan-item-actions .danger{color:var(--over)}
 .plan-status{color:var(--ok);font-weight:700;font-size:.85rem}
 .plan-badge{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:.72rem;font-weight:800;vertical-align:middle}
-.planned-mark{margin-right:4px;color:var(--ok)}
-.chip.planned{border-color:var(--accent)}
 .item.planned{border-style:dashed}
 .item.planned .planned{color:var(--accent);font-weight:700}
 .warnbox{margin:10px 0;padding:12px;border:1px solid var(--warn);border-radius:12px;background:var(--bg);color:var(--ink);font-size:.9rem}
@@ -229,8 +227,6 @@ dialog form{padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-width
 .switch.on .track::after,.switch[aria-checked=true] .track::after{transform:translateX(24px);background:var(--on-accent)}
 .switch:focus-visible .track{outline:2px solid var(--accent);outline-offset:3px}
 .switch:disabled{cursor:not-allowed;opacity:.45}
-.planned-mark{display:inline-block;margin-right:4px;padding:1px 6px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:.72rem;font-weight:800}
-.chip.planned{border-color:var(--accent)}
 
 /* Structured planning sheet: fieldset/legend, visible separators, roomy forms. */
 .plan-sheet{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
