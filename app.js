@@ -478,15 +478,15 @@ function openExpense(id, preCat, forceManual = false) {
   dlg.innerHTML = `<form id="f" autocomplete="off" noValidate>
     <h2 id="dlg-title">${e ? 'Edit expense' : 'Add expense'}</h2>
     <p class="err" id="err" role="alert"></p>
+    <div class="chips cat-picker" role="radiogroup" aria-label="Category">
+      <label class="chip" data-cat-id=""><input type="radio" name="cat" value="" ${cat === '' ? 'checked' : ''}><span>Uncategorised</span></label>
+      ${state.categories.map(c => `<label class="chip" data-cat-id="${esc(c.id)}"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id === cat ? 'checked' : ''}><span>${esc(c.name)}</span></label>`).join('')}
+    </div>
     <div id="normal-fields">
       <label class="big"><span aria-hidden="true">${esc(state.currency)}</span><input name="amt" aria-label="Amount" inputmode="decimal" required value="${e ? esc(String(e.amt)) : ''}"></label>
       <div class="seg" role="radiogroup" aria-label="Entry type">
         <label class="chip"><input type="radio" name="type" value="expense" ${type === 'expense' ? 'checked' : ''}><span>Expense</span></label>
         <label class="chip"><input type="radio" name="type" value="refund" ${type === 'refund' ? 'checked' : ''}><span>Refund</span></label>
-      </div>
-      <div class="chips" role="radiogroup" aria-label="Category">
-        <label class="chip" data-cat-id=""><input type="radio" name="cat" value="" ${cat === '' ? 'checked' : ''}><span>Uncategorised</span></label>
-        ${state.categories.map(c => `<label class="chip" data-cat-id="${esc(c.id)}"><input type="radio" name="cat" value="${esc(c.id)}" ${c.id === cat ? 'checked' : ''}><span>${esc(c.name)}</span></label>`).join('')}
       </div>
       <input name="note" placeholder="Note (optional)" maxlength="80" aria-label="Note" value="${esc(e?.note || '')}">
       <label class="field">Date<input name="date" type="date" aria-label="Date" required value="${esc(date)}"${e?.planId ? ' readonly' : ''}></label>
@@ -622,7 +622,10 @@ function openExpense(id, preCat, forceManual = false) {
     const b = ev.target.closest('[data-mark-plan]');
     if (b) openMarkPlan(weekForDate(), selectedCat(), b.dataset.markPlan);
   };
-  f.addEventListener('change', showPlanned);
+  f.addEventListener('change', ev => {
+    if (ev.target?.name === 'cat') manualOverride = false;
+    showPlanned();
+  });
   f.addEventListener('input', ev => { if (ev.target === dateInput) showPlanned(); });
   f.onsubmit = ev => { ev.preventDefault(); saveExpense(false); };
   dlg.showModal();

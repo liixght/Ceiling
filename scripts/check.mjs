@@ -63,6 +63,7 @@ check(app.includes('function planHTML') && app.includes('function openCategoryDi
 check(app.includes('Mark planned expense') && app.includes('openMarkPlan'), 'mark-planned flow is missing');
 check(app.includes('Log something else') && app.includes('Copy last week'), 'unplanned and copy-week planning actions are missing');
 check(app.includes('This is a planned category') && app.includes('normal.hidden = isPlanned') && app.includes('plannedExpenseFor'), 'planned-category Add expense mode is missing');
+check(/class="chips cat-picker"[\s\S]*?<div id="normal-fields">/.test(app), 'category switcher must stay outside the hideable normal fields');
 check(app.includes('Unbought planned items will be deleted'), 'switch-to-manual warning is missing');
 check(app.includes('Weekly planning'), 'help must document weekly planning');
 check(app.includes('NOT_SET') && app.includes('Not Set (-)'), 'not-set display is missing');

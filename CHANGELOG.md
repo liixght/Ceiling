@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.5.3
+
+- Keep the category switcher visible in Add expense in both planned and manual modes.
+- Recalculate planned/manual mode whenever the selected category changes.
+- Bumped the service-worker cache to `ceiling-v16`.
+
 ## 3.5.2
 
 - Add expense now detects the active weekly plan for the selected day in both Weekly and Monthly views.

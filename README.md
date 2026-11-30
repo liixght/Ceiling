@@ -34,6 +34,7 @@ Then use the browser's "Install app" option if available. **Weekly** comes first
 - **Daily max** starts as `allocation ÷ remaining days`. Once days are planned or bought, it becomes `remaining ÷ unplanned days left`.
 - Plans are a forecast, not spending. They do not affect unallocated money or charts until **Mark** creates the real expense. **Mark planned expense** opens editable amount with readonly planned date; planned and paid amounts are shown.
 - **Log something else** allows unplanned spending in a planned category. It warns and allows; a same-day same-amount match offers to mark the plan item bought.
+- Add expense keeps the category switcher visible; changing category switches between the day’s plan and the normal amount form.
 - Switching to manual deletes unbought items after confirmation; bought items stay as history.
 - **Copy last week** is per category, only when empty, copies name + amount, maps the same weekday, resets to planned.
 - Couldn’t buy an item? Delete it.
