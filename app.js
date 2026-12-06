@@ -1341,10 +1341,16 @@ function openWelcome(done) {
   const showDone = () => {
     $('#welcome-install').hidden = true;
     $('#welcome-steps').hidden = true;
+    $('#welcome-why').hidden = true;
     const ok = $('#welcome-done');
     ok.hidden = false;
     ok.setAttribute('tabindex', '-1');
     ok.focus();
+  };
+  const showSteps = () => {
+    $('#welcome-steps').hidden = false;
+    $('#welcome-why').hidden = true;
+    $('#welcome-steps').scrollIntoView?.({ block: 'center' });
   };
   w.innerHTML = `<div class="welcome">
     <img class="welcome-logo" src="icon-192.png" alt="" width="84" height="84">
@@ -1366,21 +1372,24 @@ function openWelcome(done) {
   $('#welcome-browser').onclick = () => finish('browser');
   $('#welcome-install').onclick = async () => {
     if (installEvent) {
-      installEvent.prompt();
-      const choice = await installEvent.userChoice;
+      try {
+        installEvent.prompt();
+        const choice = await installEvent.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          installEvent = null; $('#install').hidden = true;
+          writeWelcomeFlag('installed'); showDone();
+          return;
+        }
+      } catch (_) { /* fall back to the manual steps below */ }
       installEvent = null; $('#install').hidden = true;
-      if (choice && choice.outcome === 'accepted') { writeWelcomeFlag('installed'); showDone(); }
-      return;
     }
-    $('#welcome-steps').hidden = false;
-    $('#welcome-why').hidden = true;
-    $('#welcome-steps').scrollIntoView?.({ block: 'center' });
+    showSteps();
   };
   welcomeInstalled = () => { if (w.open) showDone(); };
   w.showModal();
 }
 let welcomeInstalled = () => {};
-window.addEventListener('appinstalled', () => { writeWelcomeFlag('installed'); welcomeInstalled(); });
+window.addEventListener('appinstalled', () => { installEvent = null; $('#install').hidden = true; writeWelcomeFlag('installed'); welcomeInstalled(); });
 
 const startApp = () => {
   if (!state.tutorialDone) openTutorial();
@@ -1389,3 +1398,5 @@ const startApp = () => {
 render();
 if (shouldShowWelcome({ standalone: isStandalone(), hasSavedData: hadSavedData, flag: readWelcomeFlag() })) openWelcome(startApp);
 else startApp();
+
+export { askConfirm, openWelcome };

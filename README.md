@@ -16,6 +16,7 @@ Then use the browser's "Install app" option if available. **Weekly** comes first
 ## First visit and installing
 
 - New visitors in a browser tab see a landing screen that encourages installing Ceiling as an app, with a quiet "Use on browser instead" option. It is skipped inside the installed app, when data already exists, and after a choice has been made (`ceiling.welcome`).
+- If the native install prompt is dismissed or unavailable, the landing screen shows manual install steps; iPhone Safari gets exact Add to Home Screen instructions.
 - Installed apps can keep separate storage from the browser (notably on iPhone), which is why installing first is encouraged. Export a backup before switching.
 
 ## Themes, tutorial and help

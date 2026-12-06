@@ -1,9 +1,16 @@
 # Changelog
 
+## 3.7.1
+
+- Show installation steps when the native install prompt is dismissed or unavailable.
+- Hide the header Install button after the app is installed.
+- Added DOM smoke coverage for the welcome screen and the in-app confirmation dialog.
+- Clarified install instructions and bumped the service-worker cache to `ceiling-v19`.
+
 ## 3.7.0
 
 - Added a first-visit landing screen: "Welcome to Ceiling", a short pitch, a prominent **Install Ceiling** button and a quiet **Use on browser instead** link.
-- Install uses the native prompt where the browser offers one; otherwise (iPhone Safari, Firefox and others) it shows the exact steps for that platform.
+- Install uses the native prompt where the browser offers one; otherwise it shows relevant installation steps, with iPhone Safari getting exact Add to Home Screen instructions.
 - Shown only to brand-new visitors in a normal browser tab. It never appears inside the installed app, when saved data already exists, or again after the visitor installs or chooses the browser.
 - The existing tutorial is unchanged and still starts right after the landing screen.
 - Choice is remembered under `ceiling.welcome` (outside backups). The decision logic is `shouldShowWelcome` in `core.js`, with unit tests.
