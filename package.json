@@ -1,9 +1,9 @@
 {
   "name": "ceiling",
-  "version": "3.5.3",
+  "version": "3.7.0",
   "private": true,
   "type": "module",
-  "description": "Offline, local-first monthly budget tracker with no dependencies",
+  "description": "Offline, local-first weekly and monthly budget tracker with no dependencies",
   "scripts": {
     "test": "node --test",
     "check": "node scripts/check.mjs"

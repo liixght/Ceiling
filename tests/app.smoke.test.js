@@ -56,3 +56,7 @@ test('app starts in the saved weekly view and renders weekly budget copy', async
   assert.match(node('#sheet').innerHTML, /Welcome to Ceiling/);
   assert.match(node('#sheet').innerHTML, /◎ button/);
 });
+
+test('iOS install hint stays hidden outside iOS Safari', () => {
+  assert.doesNotMatch(node('#banner').innerHTML, /Add to Home Screen/);
+});
