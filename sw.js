@@ -1,4 +1,4 @@
-const CACHE = 'ceiling-v16';
+const CACHE = 'ceiling-v19';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './core.js', './themes.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const INDEX = new Request('./index.html');
 

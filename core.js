@@ -4,6 +4,12 @@ import { DEFAULT_THEME, THEME_IDS } from './themes.js';
 export const KEY = 'ceiling.v1';
 export const APP = 'ceiling';
 export const SCHEMA = 4;
+export const WELCOME_KEY = 'ceiling.welcome';
+
+// The landing screen is for brand-new visitors in a plain browser tab only:
+// never inside the installed app, never when data already exists, never after a choice was made.
+export const shouldShowWelcome = ({ standalone = false, hasSavedData = false, flag = null } = {}) =>
+  !standalone && !hasSavedData && !flag;
 
 export const uid = () => (globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2, 10));
 export const pad = n => String(n).padStart(2, '0');

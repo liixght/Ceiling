@@ -1,5 +1,5 @@
 import {
-  KEY, uid, ym, todayStr, addDays, num, round2, validDate, parseAmount, parseLimit, defaults, normalize,
+  KEY, WELCOME_KEY, shouldShowWelcome, uid, ym, todayStr, addDays, num, round2, validDate, parseAmount, parseLimit, defaults, normalize,
   catName, limitFor, sum, byCategory, status, shiftMonth, dateInMonth,
   daysLeft, materialize, insights, csvFor, exportEnvelope, parseBackup, mergeStates,
   weekStartFor, shiftPeriod, expensesForPeriod,
@@ -15,6 +15,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const clone = o => JSON.parse(JSON.stringify(o));
 const pctFmt = n => Number(n).toLocaleString('en-NG', { maximumFractionDigits: 1 });
 
+const hadSavedData = (() => { try { return localStorage.getItem(KEY) !== null; } catch (_) { return false; } })();
 let state = load();
 let period = state.period;
 const views = { month: ym(new Date()), week: weekStartFor(todayStr(), state.weekStart) };
@@ -31,6 +32,34 @@ let updateWorker = null;
 const dlg = $('#sheet');
 const markDlg = $('#markdlg');
 const closeDlg = () => dlg.close();
+const confirmDlg = $('#confirmdlg');
+const fmtText = n => `${state.currency}${round2(n).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
+
+// In-app replacement for window.confirm/alert: stacks above any open dialog, focuses the safe button, Esc = cancel.
+function askConfirm(message, { confirmLabel = 'Continue', danger = false, notice = false, title = '' } = {}) {
+  return new Promise(resolve => {
+    confirmDlg.setAttribute('aria-labelledby', 'confirm-title');
+    confirmDlg.setAttribute('aria-describedby', 'confirm-msg');
+    confirmDlg.innerHTML = `<form id="confirm-form" autocomplete="off">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-msg" class="confirm-msg"></p>
+      <div class="actions">
+        ${notice ? '' : '<button type="button" class="ghost" id="confirm-no">Cancel</button>'}
+        <button type="button" class="${danger ? 'danger' : 'primary'}" id="confirm-yes"></button>
+      </div></form>`;
+    $('#confirm-title').textContent = title || (notice ? 'Heads up' : danger ? 'Are you sure?' : 'Please confirm');
+    $('#confirm-msg').textContent = message;
+    $('#confirm-yes').textContent = notice ? 'OK' : confirmLabel;
+    let result = false;
+    const finish = value => { result = value; if (confirmDlg.open) confirmDlg.close(); };
+    $('#confirm-yes').onclick = () => finish(true);
+    if (!notice) $('#confirm-no').onclick = () => finish(false);
+    confirmDlg.addEventListener('close', () => resolve(result), { once: true });
+    confirmDlg.onclick = e => { if (e.target === confirmDlg) finish(false); };
+    confirmDlg.showModal();
+    ($('#confirm-no') || $('#confirm-yes')).focus();
+  });
+}
 const NOT_SET = '-';
 const fmt = n => n === null || n === undefined || n === '' ? NOT_SET : `${esc(state.currency)}${round2(n).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const fmtAbs = n => n === null || n === undefined || n === '' ? NOT_SET : `${esc(state.currency)}${round2(Math.abs(n)).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
@@ -120,18 +149,37 @@ function needsBackup() {
   return state.expenses.length > m.countAtExport && days > 30;
 }
 
+const IOS_HINT_KEY = 'ceiling.ios-hint';
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => navigator.standalone === true || (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches);
+function iosHintVisible() {
+  try { return isIos() && !isStandalone() && !localStorage.getItem(IOS_HINT_KEY); } catch (_) { return false; }
+}
+
 function renderBanner() {
   const box = $('#banner');
   let html = '';
+  let kind = '';
   if (updateWorker) {
+    kind = 'update';
     html = '<span>A new version is ready.</span><button type="button" id="apply-update">Reload</button>';
   } else if (needsBackup()) {
+    kind = 'backup';
     html = '<span>Back up your expenses before switching devices or domains.</span><span><button type="button" id="banner-exp">Export</button><button type="button" id="banner-later">Later</button></span>';
+  } else if (iosHintVisible()) {
+    kind = 'ios';
+    html = '<span>Install Ceiling: tap the Share button, then “Add to Home Screen”.</span><button type="button" id="ios-hint-dismiss">Got it</button>';
   }
   box.innerHTML = html;
   box.classList.toggle('on', !!html);
-  if (updateWorker) $('#apply-update').onclick = () => updateWorker.postMessage({ type: 'SKIP_WAITING' });
-  if (html && !updateWorker) {
+  if (kind === 'update') $('#apply-update').onclick = () => updateWorker.postMessage({ type: 'SKIP_WAITING' });
+  if (kind === 'ios') {
+    $('#ios-hint-dismiss').onclick = () => {
+      try { localStorage.setItem(IOS_HINT_KEY, '1'); } catch (_) { /* hint just returns next visit */ }
+      renderBanner();
+    };
+  }
+  if (kind === 'backup') {
     $('#banner-exp').onclick = () => exportData();
     $('#banner-later').onclick = () => {
       const d = new Date(); d.setDate(d.getDate() + 7);
@@ -230,7 +278,13 @@ function budgetHTML(ex) {
   const orphan = ex.filter(e => !state.categories.some(c => c.id === e.cat));
   const orph = orphan.length ? `<div class="row"><button class="row-main" data-cat="__none__"><div class="top"><span class="name">Uncategorised</span><span class="left">${fmt(sum(orphan))}</span></div></button></div>` : '';
   const none = state.categories.length ? '' : '<p class="empty">No categories yet. Open settings to add some.</p>';
-  return hero + unallocCard + pieHTML(ex, by) + rows + orph + none;
+  const firstRun = budget <= 0 && !state.expenses.length
+    ? `<section class="card firstrun"><p class="firstrun-title">Start here</p>
+        <ol class="firstrun-steps"><li>Tap <b>Set Budget</b> and enter what you were paid this ${period}.</li>
+        <li>Tap <b>Allocate</b> to split it across your categories.</li>
+        <li>Log spending with <b>+ Add expense</b>.</li></ol></section>`
+    : '';
+  return hero + firstRun + unallocCard + pieHTML(ex, by) + rows + orph + none;
 }
 
 function pieHTML(ex, by) {
@@ -337,22 +391,22 @@ function planHTML(catId, ex, week) {
     <div class="plan-days">${days}</div></section>`;
 }
 
-function switchPlanOn(week, catId) {
+async function switchPlanOn(week, catId) {
   const allocation = allocationFor(state, catId, week, 'week');
   if (allocation <= 0) return;
   const spent = sum(expensesForPeriod(state.expenses, week, 'week', state.weekStart).filter(e => e.cat === catId));
-  if (spent > 0 && !confirm(`${catName(state, catId)} already has ${fmt(spent)} spent this week. It will count against the plan. Continue?`)) return;
+  if (spent > 0 && !(await askConfirm(`${catName(state, catId)} already has ${fmtText(spent)} spent this week. It will count against the plan. Continue?`))) return;
   const existing = planFor(state, week, catId) || { active: false, items: [] };
   const plans = clone(state.plans || {});
   plans[week] = { ...(plans[week] || {}), [catId]: { active: true, items: existing.items || [] } };
   commit({ ...state, plans }, 'Plan week enabled');
 }
 
-function switchPlanOff(week, catId) {
+async function switchPlanOff(week, catId) {
   const plan = planFor(state, week, catId);
   if (!plan) return;
   const unbought = plan.items.filter(item => item.status !== 'bought').length;
-  if (unbought && !confirm('Unbought planned items will be deleted. Bought items stay as history. Continue?')) return;
+  if (unbought && !(await askConfirm('Unbought planned items will be deleted. Bought items stay as history.', { confirmLabel: 'Delete items', danger: true }))) return;
   const plans = clone(state.plans || {});
   const row = { ...(plans[week] || {}) };
   const items = plan.items.filter(item => item.status === 'bought');
@@ -379,7 +433,7 @@ function openPlanItem(week, catId, itemId = null, date = null) {
     <div class="actions"><button type="button" class="ghost" id="cancel">Cancel</button><button class="primary">Save</button></div></form>`;
   const form = $('#plan-form');
   $('#cancel').onclick = () => { closeDlg(); openCategoryDialog(catId, week); };
-  form.onsubmit = ev => {
+  form.onsubmit = async ev => {
     ev.preventDefault();
     const d = new FormData(form);
     const name = String(d.get('name') || '').trim().slice(0, 80);
@@ -392,7 +446,7 @@ function openPlanItem(week, catId, itemId = null, date = null) {
     const currentPlanned = plannedFor(state, week, catId);
     const base = currentPlanned - (item ? num(item.amt) : 0);
     const spent = sum(expensesForPeriod(state.expenses, week, 'week', state.weekStart).filter(e => e.cat === catId));
-    if (base + spent + amt > allocation && !confirm(`This will put ${catName(state, catId)} over its ${fmt(allocation)} allocation. Save anyway?`)) return;
+    if (base + spent + amt > allocation && !(await askConfirm(`This will put ${catName(state, catId)} over its ${fmtText(allocation)} allocation.`, { confirmLabel: 'Save anyway' }))) return;
     const items = [...(plan.items || [])];
     if (itemId) {
       const idx = items.findIndex(x => x.id === itemId);
@@ -421,7 +475,7 @@ function openMarkPlan(week, catId, itemId) {
     <div class="actions"><button type="button" class="ghost" id="mark-cancel">Cancel</button><button class="primary">Mark as bought</button></div></form>`;
   const form = $('#mark-form');
   $('#mark-cancel').onclick = () => markDlg.close();
-  form.onsubmit = ev => {
+  form.onsubmit = async ev => {
     ev.preventDefault();
     const d = new FormData(form);
     const amt = parseAmount(d.get('amt'));
@@ -433,7 +487,7 @@ function openMarkPlan(week, catId, itemId) {
     const currentPlanned = plannedFor(state, found.week, found.cat);
     const spent = sum(expensesForPeriod(state.expenses, found.week, 'week', state.weekStart).filter(e => e.cat === found.cat));
     const committed = round2(currentPlanned - num(item.amt) + spent + amt);
-    if (committed > allocation && !confirm(`This will put ${catName(state, found.cat)} over its ${fmt(allocation)} allocation. Mark as bought anyway?`)) return;
+    if (committed > allocation && !(await askConfirm(`This will put ${catName(state, found.cat)} over its ${fmtText(allocation)} allocation.`, { confirmLabel: 'Mark as bought' }))) return;
     const expenseId = uid();
     const plans = clone(state.plans || {});
     const plan = plans[found.week]?.[found.cat];
@@ -452,13 +506,13 @@ function openMarkPlan(week, catId, itemId) {
   form.elements.amt.focus();
 }
 
-function copyLastWeek(week, catId) {
+async function copyLastWeek(week, catId) {
   const previous = shiftPeriod(week, -1, 'week', state.weekStart);
   const current = planFor(state, week, catId);
   if (current?.items?.length) return;
   const prev = planFor(state, previous, catId);
   if (!prev?.items?.length) return;
-  if (!confirm('Copy last week’s items as planned? Only name and amount are copied.')) return;
+  if (!(await askConfirm('Copy last week’s items as planned? Only name and amount are copied.', { confirmLabel: 'Copy' }))) return;
   const items = prev.items.map(item => {
     const offsetMs = new Date(`${item.date}T00:00:00`) - new Date(`${previous}T00:00:00`);
     const offset = Math.max(0, Math.min(6, Math.round(offsetMs / 86400000)));
@@ -595,8 +649,8 @@ function openExpense(id, preCat, forceManual = false) {
     }
   };
 
-  if (e) $('#del').onclick = () => {
-    if (!confirm('Delete this expense?')) return;
+  if (e) $('#del').onclick = async () => {
+    if (!(await askConfirm('Delete this expense?', { confirmLabel: 'Delete', danger: true }))) return;
     const next = { ...state, expenses: state.expenses.filter(x => x.id !== e.id) };
     if (e.planId) {
       const plans = clone(state.plans || {});
@@ -690,8 +744,8 @@ function openPay() {
     sw.classList.toggle('on', !on);
     form.querySelector('input[name=asDefault]').value = on ? '0' : '1';
   };
-  $('#clearpay').onclick = () => {
-    if (!confirm(`Clear the recorded pay for this ${label} and use the default?`)) return;
+  $('#clearpay').onclick = async () => {
+    if (!(await askConfirm(`Clear the recorded pay for this ${label} and use the default?`, { confirmLabel: 'Clear', danger: true }))) return;
     const income = clone(state.income);
     delete income[incomeKey][view];
     if (commit({ ...state, income }, 'Budget cleared')) closeDlg();
@@ -906,15 +960,15 @@ function openSettings() {
       sync(); draft.cats.push({ id: uid(), name: '', limit: null }); draw();
       const names = dlg.querySelectorAll('.crow .n'); names[names.length - 1].focus();
     };
-    dlg.querySelectorAll('.crow .x').forEach(b => b.onclick = () => {
+    dlg.querySelectorAll('.crow .x').forEach(b => b.onclick = async () => {
       sync();
       const id = b.parentElement.dataset.id;
       const used = state.expenses.filter(e => e.cat === id).length;
-      if (used && !confirm(`${used} expense${used > 1 ? 's' : ''} use this category and will show as Uncategorised. Remove it?`)) return;
+      if (used && !(await askConfirm(`${used} expense${used > 1 ? 's' : ''} use this category and will show as Uncategorised.`, { confirmLabel: 'Remove', danger: true }))) return;
       draft.cats = draft.cats.filter(c => c.id !== id); draw();
     });
-    dlg.querySelectorAll('[data-delrec]').forEach(b => b.onclick = () => {
-      if (!confirm('Stop this recurring entry? Existing expenses stay.')) return;
+    dlg.querySelectorAll('[data-delrec]').forEach(b => b.onclick = async () => {
+      if (!(await askConfirm('Stop this recurring entry? Existing expenses stay.', { confirmLabel: 'Stop it', danger: true }))) return;
       const id = b.dataset.delrec;
       const skips = { ...state.recurringSkips }; delete skips[id];
       if (commit({ ...state, recurring: state.recurring.filter(r => r.id !== id), recurringSkips: skips }, 'Recurring entry removed')) { closeDlg(); openSettings(); }
@@ -1092,7 +1146,7 @@ $('#file').onchange = async ev => {
   ev.target.value = '';
   if (!f) return;
   try { openImportPreview(parseBackup(await f.text())); }
-  catch (_) { alert('That file is not a valid Ceiling backup.'); }
+  catch (_) { await askConfirm('That file is not a valid Ceiling backup.', { notice: true, title: 'Import failed' }); }
 };
 
 function setAllocation(key, p, catId, amount) {
@@ -1161,19 +1215,19 @@ function openCategoryDialog(catId, initialWeek = null) {
     };
     form.onsubmit = ev => { ev.preventDefault(); if (applyAllocation()) closeDlg(); };
     if ($('#quick-add')) $('#quick-add').onclick = () => { closeDlg(); openExpense(null, catId, true); };
-    if ($('#plan-mode-switch')) $('#plan-mode-switch').onclick = () => {
+    if ($('#plan-mode-switch')) $('#plan-mode-switch').onclick = async () => {
       if (!applyAllocation()) return;
-      if (active) switchPlanOff(categoryWeek, catId);
-      else switchPlanOn(categoryWeek, catId);
+      if (active) await switchPlanOff(categoryWeek, catId);
+      else await switchPlanOn(categoryWeek, catId);
       draw();
     };
     dlg.querySelectorAll('[data-plan-add]').forEach(b => b.onclick = () => openPlanItem(b.dataset.week, b.dataset.cat, null, b.dataset.planAdd));
     dlg.querySelectorAll('[data-plan-edit]').forEach(b => b.onclick = () => openPlanItem(b.dataset.week, b.dataset.cat, b.dataset.planEdit));
     dlg.querySelectorAll('[data-plan-mark]').forEach(b => b.onclick = () => openMarkPlan(b.dataset.week, b.dataset.cat, b.dataset.planMark));
-    dlg.querySelectorAll('[data-plan-copy]').forEach(b => b.onclick = () => { copyLastWeek(b.dataset.week, b.dataset.cat); draw(); });
+    dlg.querySelectorAll('[data-plan-copy]').forEach(b => b.onclick = async () => { await copyLastWeek(b.dataset.week, b.dataset.cat); draw(); });
     dlg.querySelectorAll('[data-plan-manual]').forEach(b => b.onclick = () => { closeDlg(); openExpense(null, b.dataset.cat, true); });
-    dlg.querySelectorAll('[data-plan-del]').forEach(b => b.onclick = () => {
-      if (!confirm('Delete this planned item?')) return;
+    dlg.querySelectorAll('[data-plan-del]').forEach(b => b.onclick = async () => {
+      if (!(await askConfirm('Delete this planned item?', { confirmLabel: 'Delete', danger: true }))) return;
       const plans = clone(state.plans || {});
       const week = b.dataset.week;
       const cat = b.dataset.cat;
@@ -1274,6 +1328,75 @@ if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 applyTheme(document.documentElement, state.theme);
 ensureMonth(ym(new Date()));
 ensureWeek(weekStartFor(todayStr(), state.weekStart));
+const readWelcomeFlag = () => { try { return localStorage.getItem(WELCOME_KEY); } catch (_) { return null; } };
+const writeWelcomeFlag = value => { try { localStorage.setItem(WELCOME_KEY, value); } catch (_) { /* choice just won't be remembered */ } };
+
+function openWelcome(done) {
+  const w = $('#welcomedlg');
+  const ios = isIos();
+  const finish = choice => { writeWelcomeFlag(choice); if (w.open) w.close(); done(); };
+  const steps = ios
+    ? '<ol><li>Tap the <b>Share</b> button in Safari.</li><li>Scroll and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>, then open Ceiling from your home screen.</li></ol>'
+    : '<p>Open your browser menu and choose <b>Install app</b> or <b>Add to Home Screen</b>, then open Ceiling from there.</p>';
+  const showDone = () => {
+    $('#welcome-install').hidden = true;
+    $('#welcome-steps').hidden = true;
+    $('#welcome-why').hidden = true;
+    const ok = $('#welcome-done');
+    ok.hidden = false;
+    ok.setAttribute('tabindex', '-1');
+    ok.focus();
+  };
+  const showSteps = () => {
+    $('#welcome-steps').hidden = false;
+    $('#welcome-why').hidden = true;
+    $('#welcome-steps').scrollIntoView?.({ block: 'center' });
+  };
+  w.innerHTML = `<div class="welcome">
+    <img class="welcome-logo" src="icon-192.png" alt="" width="84" height="84">
+    <h1 id="welcome-title">Welcome to Ceiling</h1>
+    <p class="welcome-tag">The budget tracker that tells you what you can spend this week, before you spend it.</p>
+    <ul class="welcome-points">
+      <li><span aria-hidden="true">💸</span><div>Set your pay and split it across categories.</div></li>
+      <li><span aria-hidden="true">📅</span><div>Plan your week day by day and see what is left.</div></li>
+      <li><span aria-hidden="true">🔒</span><div>No account, no ads. Your data stays on your device and works offline.</div></li>
+    </ul>
+    <button type="button" class="welcome-cta" id="welcome-install">Install Ceiling</button>
+    <p class="welcome-why" id="welcome-why">Ceiling works best as an app: it opens instantly and keeps everything in one place, so you do not lose your data by starting in a browser tab.</p>
+    <div class="welcome-steps" id="welcome-steps" hidden>${steps}</div>
+    <p class="welcome-done" id="welcome-done" hidden>Installed. Open Ceiling from your home screen or app list to get started. You can close this tab.</p>
+    <button type="button" class="welcome-skip" id="welcome-browser">Use on browser instead</button>
+    <p class="welcome-fine">Your data stays in this browser. If you install later, it may not carry over, so export a backup first.</p>
+  </div>`;
+  w.addEventListener('cancel', ev => ev.preventDefault());
+  $('#welcome-browser').onclick = () => finish('browser');
+  $('#welcome-install').onclick = async () => {
+    if (installEvent) {
+      try {
+        installEvent.prompt();
+        const choice = await installEvent.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          installEvent = null; $('#install').hidden = true;
+          writeWelcomeFlag('installed'); showDone();
+          return;
+        }
+      } catch (_) { /* fall back to the manual steps below */ }
+      installEvent = null; $('#install').hidden = true;
+    }
+    showSteps();
+  };
+  welcomeInstalled = () => { if (w.open) showDone(); };
+  w.showModal();
+}
+let welcomeInstalled = () => {};
+window.addEventListener('appinstalled', () => { installEvent = null; $('#install').hidden = true; writeWelcomeFlag('installed'); welcomeInstalled(); });
+
+const startApp = () => {
+  if (!state.tutorialDone) openTutorial();
+  else if (new URLSearchParams(location.search).get('action') === 'add') openExpense();
+};
 render();
-if (!state.tutorialDone) openTutorial();
-else if (new URLSearchParams(location.search).get('action') === 'add') openExpense();
+if (shouldShowWelcome({ standalone: isStandalone(), hasSavedData: hadSavedData, flag: readWelcomeFlag() })) openWelcome(startApp);
+else startApp();
+
+export { askConfirm, openWelcome };

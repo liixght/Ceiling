@@ -13,6 +13,12 @@ python3 -m http.server 8000
 
 Then use the browser's "Install app" option if available. **Weekly** comes first and is selected by default; **Monthly** remains available. Your saved view is preserved.
 
+## First visit and installing
+
+- New visitors in a browser tab see a landing screen that encourages installing Ceiling as an app, with a quiet "Use on browser instead" option. It is skipped inside the installed app, when data already exists, and after a choice has been made (`ceiling.welcome`).
+- If the native install prompt is dismissed or unavailable, the landing screen shows manual install steps; iPhone Safari gets exact Add to Home Screen instructions.
+- Installed apps can keep separate storage from the browser (notably on iPhone), which is why installing first is encouraged. Export a backup before switching.
+
 ## Themes, tutorial and help
 
 - Six themes live in `themes.js`: Mono + Blue, Pink / Purple / Red, Midnight Teal, Sand + Clay, Forest Green and Black & White. Settings shows each as a button with its four signature colors; the donut and charts follow the active theme.

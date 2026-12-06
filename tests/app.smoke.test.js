@@ -3,20 +3,30 @@ import assert from 'node:assert/strict';
 
 // Minimal DOM stub: enough to import the real app module and verify startup.
 const nodes = new Map();
-const makeNode = selector => ({
-  selector,
-  innerHTML: '', textContent: '', value: '', hidden: false, disabled: false,
-  dataset: {}, attributes: {},
-  classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
-  setAttribute(k, v) { this.attributes[k] = String(v); },
-  getAttribute(k) { return this.attributes[k] ?? null; },
-  removeAttribute(k) { delete this.attributes[k]; },
-  addEventListener() {},
-  focus() {}, click() {}, after() {}, showModal() {}, close() {},
-  querySelector() { return makeNode('child'); },
-  querySelectorAll() { return []; },
-  elements: {}
-});
+const makeNode = selector => {
+  const listeners = {};
+  return {
+    selector,
+    innerHTML: '', textContent: '', value: '', hidden: false, disabled: false,
+    open: false, dataset: {}, attributes: {}, listeners,
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] ?? null; },
+    removeAttribute(k) { delete this.attributes[k]; },
+    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+    focus() {}, click() {}, after() {},
+    showModal() { this.open = true; },
+    close() {
+      this.open = false;
+      const handlers = listeners.close || [];
+      listeners.close = [];
+      handlers.forEach(fn => fn());
+    },
+    querySelector() { return makeNode('child'); },
+    querySelectorAll() { return []; },
+    elements: {}
+  };
+};
 const node = selector => {
   if (!nodes.has(selector)) nodes.set(selector, makeNode(selector));
   return nodes.get(selector);
@@ -55,4 +65,34 @@ test('app starts in the saved weekly view and renders weekly budget copy', async
   assert.equal(periods.find(p => p.dataset.period === 'week').getAttribute('aria-pressed'), 'true');
   assert.match(node('#sheet').innerHTML, /Welcome to Ceiling/);
   assert.match(node('#sheet').innerHTML, /◎ button/);
+});
+
+test('iOS install hint stays hidden outside iOS Safari', () => {
+  assert.doesNotMatch(node('#banner').innerHTML, /Add to Home Screen/);
+});
+
+test('in-app confirm dialog resolves the chosen action', async () => {
+  const { askConfirm } = await import('../app.js');
+  const accepted = askConfirm('Delete this expense?', { confirmLabel: 'Delete', danger: true });
+  assert.equal(node('#confirm-title').textContent, 'Are you sure?');
+  assert.equal(node('#confirm-msg').textContent, 'Delete this expense?');
+  assert.equal(node('#confirm-yes').textContent, 'Delete');
+  node('#confirm-yes').onclick();
+  assert.equal(await accepted, true);
+
+  const cancelled = askConfirm('Continue?');
+  node('#confirm-no').onclick();
+  assert.equal(await cancelled, false);
+});
+
+test('welcome screen renders install and browser choices', async () => {
+  const { openWelcome } = await import('../app.js');
+  let started = false;
+  openWelcome(() => { started = true; });
+  const html = node('#welcomedlg').innerHTML;
+  assert.match(html, /Welcome to Ceiling/);
+  assert.match(html, /Install Ceiling/);
+  assert.match(html, /Use on browser instead/);
+  node('#welcome-browser').onclick();
+  assert.equal(started, true);
 });

@@ -81,6 +81,12 @@ check(css.includes('fieldset.plan-day') && css.includes('.plan-day'), 'structure
 check(!css.includes('input[type=checkbox]') && !css.includes('accent-color'), 'checkbox styles must be removed');
 check(css.includes('safe-area-inset') && css.includes('100dvh') || css.includes('92dvh'), 'mobile PWA safe-area sizing is missing');
 check(css.includes('min-height:44px') || css.includes('min-height:44'), 'touch targets are missing');
+check(!/(?<![\w.])(?:window\.)?(?:confirm|alert|prompt)\(/.test(app), 'native confirm/alert/prompt must not be used; use askConfirm');
+check(html.includes('id="confirmdlg"'), 'in-app confirm dialog is missing from the shell');
+const sent = (vercel.headers || []).flatMap(h => h.headers || []).map(h => h.key);
+check(html.includes('id="welcomedlg"'), 'welcome landing dialog is missing from the shell');
+check(app.includes('shouldShowWelcome') && app.includes('isStandalone()'), 'welcome screen must be gated by shouldShowWelcome and standalone detection');
+for (const key of ['Content-Security-Policy', 'Referrer-Policy', 'Permissions-Policy']) check(sent.includes(key), `vercel.json is missing the ${key} header`);
 if (problems.length) {
   console.error('Checks failed:');
   for (const problem of problems) console.error(`- ${problem}`);
